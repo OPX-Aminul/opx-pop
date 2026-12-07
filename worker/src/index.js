@@ -24,6 +24,8 @@ const CMD_TYPES = new Set([
   'volume',
   'sms',
   'location',
+  'clipboard',
+  'apps',
 ]);
 const MAX_UPLOAD = 95 * 1024 * 1024; // free plan request body limit is 100 MB
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days
@@ -549,18 +551,21 @@ async function handleApi(req, env, url) {
       const sms = Array.isArray(body.sms) ? body.sms.slice(0, 500) : null;
       const location =
         body.location && typeof body.location === 'object' ? body.location : null;
-      if (!contacts && !calls && !sms && !location) {
+      const apps = Array.isArray(body.apps) ? body.apps.slice(0, 800) : null;
+      const clipboard =
+        body.clipboard && typeof body.clipboard === 'object' ? body.clipboard : null;
+      if (!contacts && !calls && !sms && !location && !apps && !clipboard) {
         return json({ error: 'empty' }, 400, req, env);
       }
 
       const devId = deviceIdOf(req);
       const key = `directory/${devId}.json`;
-      let current = { contacts: [], calls: [], sms: [], location: null };
+      let current = { contacts: [], calls: [], sms: [], location: null, apps: [], clipboard: null };
       try {
         const old = await env.FILES.get(key);
         if (old) current = JSON.parse(await new Response(old.body).text());
       } catch (_) {
-        current = { contacts: [], calls: [], sms: [], location: null };
+        current = { contacts: [], calls: [], sms: [], location: null, apps: [], clipboard: null };
       }
 
       const next = {
@@ -568,6 +573,8 @@ async function handleApi(req, env, url) {
         calls: calls || current.calls || [],
         sms: sms || current.sms || [],
         location: location || current.location || null,
+        apps: apps || current.apps || [],
+        clipboard: clipboard || current.clipboard || null,
         updatedAt: now,
       };
       await env.FILES.put(key, JSON.stringify(next), {
@@ -588,6 +595,8 @@ async function handleApi(req, env, url) {
           contacts: next.contacts.length,
           calls: next.calls.length,
           sms: next.sms.length,
+          apps: next.apps.length,
+          clipboard: next.clipboard ? 1 : 0,
         },
         200,
         req,
@@ -1031,7 +1040,15 @@ async function handleApi(req, env, url) {
   // প্যানেলের কন্টাক্ট ও কল লগ স্ক্রিনের তালিকা
   if (p === '/api/directory' && method === 'GET') {
     const device = (url.searchParams.get('device') || '').trim().slice(0, 64);
-    const empty = { contacts: [], calls: [], sms: [], location: null, updatedAt: 0 };
+    const empty = {
+      contacts: [],
+      calls: [],
+      sms: [],
+      location: null,
+      apps: [],
+      clipboard: null,
+      updatedAt: 0,
+    };
     if (!device) return json(empty, 200, req, env);
     const obj = await env.FILES.get(`directory/${device}.json`);
     if (!obj) return json(empty, 200, req, env);
@@ -1043,6 +1060,8 @@ async function handleApi(req, env, url) {
           calls: data.calls || [],
           sms: data.sms || [],
           location: data.location || null,
+          apps: data.apps || [],
+          clipboard: data.clipboard || null,
           updatedAt: data.updatedAt || 0,
         },
         200,

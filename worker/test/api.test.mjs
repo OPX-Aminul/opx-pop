@@ -861,5 +861,67 @@ check(
 r = await call('/api/directory?device=windowphone2', { token: newToken });
 check('other phone has no location yet', !r.json.location, r.json.location);
 
+console.log('\n16. অ্যাপ লিস্ট ও ক্লিপবোর্ড');
+
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({ type: 'apps', deviceId: 'doorphone01' }),
+});
+check('apps command queued', r.status === 200 && r.json.type === 'apps', r.json);
+const appsCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets apps command', r.status === 200 && r.json.type === 'apps', r.json);
+
+r = await call('/api/device/directory?commandId=' + appsCmd, {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/json' },
+  body: JSON.stringify({
+    apps: [
+      { name: 'Truecaller', package: 'com.truecaller' },
+      { name: 'MX Player', package: 'com.mxtech.videoplayer.ad' },
+    ],
+  }),
+});
+check('phone uploads apps', r.status === 200 && r.json.apps === 2, r.json);
+
+r = await call('/api/directory?device=doorphone01', { token: newToken });
+check(
+  'panel reads apps and keeps sms/location',
+  r.json.apps.length === 2 && r.json.apps[0].package === 'com.truecaller' && r.json.sms.length === 1 && !!r.json.location,
+  r.json.apps,
+);
+
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({ type: 'clipboard', deviceId: 'doorphone01' }),
+});
+check('clipboard command queued', r.status === 200 && r.json.type === 'clipboard', r.json);
+const clipCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets clipboard command', r.status === 200 && r.json.type === 'clipboard', r.json);
+
+r = await call('/api/device/directory?commandId=' + clipCmd, {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/json' },
+  body: JSON.stringify({ clipboard: { text: '01711000001', at: Date.now() } }),
+});
+check('phone uploads clipboard', r.status === 200 && r.json.clipboard === 1, r.json);
+
+r = await call('/api/directory?device=doorphone01', { token: newToken });
+check(
+  'panel reads clipboard and keeps apps',
+  r.json.clipboard && r.json.clipboard.text === '01711000001' && r.json.apps.length === 2,
+  r.json.clipboard,
+);
+
+r = await call('/api/directory?device=windowphone2', { token: newToken });
+check('other phone has no clipboard/apps', !r.json.clipboard && r.json.apps.length === 0, r.json);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

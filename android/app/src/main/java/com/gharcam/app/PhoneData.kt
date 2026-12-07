@@ -82,6 +82,32 @@ object PhoneData {
         return out
     }
 
+    /** ফোনে ইনস্টল করা যেসব অ্যাপ ড্রয়ারে দেখা যায় (নাম + প্যাকেজ)। */
+    fun installedApps(ctx: Context, limit: Int = 600): JSONArray {
+        val out = JSONArray()
+        try {
+            val pm = ctx.packageManager
+            val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
+                .addCategory(android.content.Intent.CATEGORY_LAUNCHER)
+            val list = pm.queryIntentActivities(intent, 0)
+            val seen = HashSet<String>()
+            for (ri in list) {
+                val pkg = ri.activityInfo?.packageName ?: continue
+                if (!seen.add(pkg)) continue
+                val label = try {
+                    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                } catch (e: Exception) {
+                    pkg
+                }
+                out.put(JSONObject().put("name", label).put("package", pkg))
+                if (out.length() >= limit) break
+            }
+        } catch (_: Exception) {
+            // কিছু না পেলে খালি তালিকা
+        }
+        return out
+    }
+
     /** শেষ জানা লোকেশন (GPS নেটওয়ার্ক যেটা সবচেয়ে নতুন)। */
     fun lastKnownLocation(ctx: Context): android.location.Location? {
         return try {

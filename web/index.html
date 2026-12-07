@@ -110,6 +110,14 @@
           <span class="ai-ico">📍</span>
           <span class="ai-label">লোকেশন</span>
         </button>
+        <button class="app-icon" data-screen="clipboard">
+          <span class="ai-ico">📋</span>
+          <span class="ai-label">ক্লিপবোর্ড</span>
+        </button>
+        <button class="app-icon" data-screen="apps">
+          <span class="ai-ico">🗂️</span>
+          <span class="ai-label">অ্যাপ লিস্ট</span>
+        </button>
       </div>
 
       <button id="btn-more" class="more-btn">আরও ফিচার দেখুন</button>
@@ -118,8 +126,6 @@
         <p class="muted small">এগুলো আস্তে আস্তে যোগ হবে — এখনো চালু হয়নি।</p>
         <div class="more-grid">
           <span class="more-item">📁 ফাইল</span>
-          <span class="more-item">📱 অ্যাপ লিস্ট</span>
-          <span class="more-item">📋 ক্লিপবোর্ড</span>
         </div>
       </div>
     </section>
@@ -380,6 +386,47 @@
       </div>
 
       <div id="loc-empty" class="empty hidden">এখনো লোকেশন আনা হয়নি।</div>
+    </section>
+
+    <!-- ক্লিপবোর্ড -->
+    <section id="screen-clipboard" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>ক্লিপবোর্ড</h2>
+        <span id="clip-status" class="muted small"></span>
+      </div>
+      <p class="muted small">ফোনে শেষে যা কপি করা হয়েছে সেটা এখানে আসবে।</p>
+      <p class="muted small">⚠️ Android 10 বা নতুন ভার্সনে ব্যাকগ্রাউন্ড অ্যাপকে কপি করা লেখা পড়তে দেয় না — ফোনের পর্দা চালু রেখে ঘর ক্যামেরা অ্যাপ একবার খুললে ধরা পড়ে। পুরোনো Android-এ সরাসরি কাজ করে।</p>
+
+      <button id="btn-clipboard" class="btn primary wide">📋 ক্লিপবোর্ড আপডেট</button>
+
+      <div id="clip-card" class="loc-card hidden">
+        <div id="clip-text" class="clip-text"></div>
+        <div id="clip-meta" class="muted small"></div>
+        <div class="loc-actions">
+          <button id="clip-copy" class="btn ghost small">কপি করুন</button>
+        </div>
+      </div>
+
+      <div id="clip-empty" class="empty hidden">এখনো ক্লিপবোর্ড আনা হয়নি।</div>
+    </section>
+
+    <!-- অ্যাপ লিস্ট -->
+    <section id="screen-apps" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>অ্যাপ লিস্ট</h2>
+        <span id="apps-status" class="muted small"></span>
+      </div>
+      <p class="muted small">এই ফোনে যেসব অ্যাপ আছে — নাম আর প্যাকেজ। প্যাকেজটা কপি করে মেইন ফোনে সার্চ করলেই ওই অ্যাপ পাবেন।</p>
+
+      <div class="row">
+        <button id="btn-apps" class="btn primary">🗂️ অ্যাপ লিস্ট আপডেট</button>
+        <input id="apps-q" class="grow" type="search" placeholder="অ্যাপের নাম বা প্যাকেজ">
+      </div>
+      <div id="apps-count" class="muted small"></div>
+      <div id="apps-list" class="dir-list"></div>
+      <div id="apps-empty" class="empty hidden">এখনো অ্যাপ লিস্ট আনা হয়নি।</div>
     </section>
 
   </div>
