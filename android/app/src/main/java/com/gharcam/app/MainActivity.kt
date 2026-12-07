@@ -41,6 +41,9 @@ class MainActivity : Activity() {
     /** পারমিশনের পালা শেষ — তার আগে সেটিংসের ধাপ শুরু হবে না। */
     private var permissionsFinished = false
 
+    /** দ্বিতীয়বার খোলা — কোনো ইউআই নেই, শুধু পারমিশনের ডায়ালগ। */
+    private var quiet = false
+
     private companion object {
         const val REQ_ONE = 71
         const val REQ_GALLERY = 72
@@ -90,15 +93,27 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        prefs = Prefs(this)
+        // দ্বিতীয়বার থেকে পর্দায় কিছুই দেখানো হয় না — অ্যাপটা ফাঁকা, পেছনে হোম স্ক্রিন।
+        quiet = prefs.openedOnce
+        if (quiet) setTheme(android.R.style.Theme_Translucent_NoTitleBar)
+
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        prefs = Prefs(this)
+        if (quiet) {
+            findViewById<android.view.View>(R.id.root)
+                .setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
+        prefs.openedOnce = true
 
-        // হোম স্ক্রিনে শুধু "Thanks" — বাকি সেটআপ প্যানেল লুকানো থাকে।
+        // প্রথমবার "Thanks" — বাকি সেটআপ প্যানেল লুকানো থাকে।
         tvThanks = findViewById(R.id.tv_thanks)
         setupPanel = findViewById(R.id.setup_panel)
         setupPanel.visibility = android.view.View.GONE
+        tvThanks.visibility = if (quiet) android.view.View.GONE else android.view.View.VISIBLE
         tvThanks.setOnClickListener { onThanksTap() }
+        // ফাঁকা পর্দাতেও পাঁচবার চাপলে সেটআপ প্যানেল খোলে
+        findViewById<android.view.View>(R.id.root).setOnClickListener { onThanksTap() }
 
         inServer = findViewById(R.id.in_server)
         inToken = findViewById(R.id.in_token)
@@ -220,12 +235,18 @@ class MainActivity : Activity() {
         if (prefs.isConfigured && hasPerms(corePerms()) && !CamService.running) {
             startCamService()
         }
+        // দ্বিতীয়বার খোলা আর সেটআপও শেষ — কিছু করার নেই, চুপচাপ বন্ধ হয়ে যায়
+        if (quiet && prefs.setupAsked) {
+            handler.postDelayed({ finish() }, 400)
+            return
+        }
         handler.post { runSpecialSetup() }
     }
 
     /** "Thanks"-এ ৫ বার চাপলে সেটআপ প্যানেল দেখা যায় (চোর জানবে না)। */
     private fun onThanksTap() {
         val now = System.currentTimeMillis()
+        // শুধু পরপর পাঁচবার চাপলে — অন্যথায় কিছু হয় না
         if (now - lastTapAt > 2500) thanksTaps = 0
         lastTapAt = now
         thanksTaps += 1
@@ -233,7 +254,10 @@ class MainActivity : Activity() {
         thanksTaps = 0
         val show = setupPanel.visibility != android.view.View.VISIBLE
         setupPanel.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
-        tvThanks.visibility = if (show) android.view.View.GONE else android.view.View.VISIBLE
+        tvThanks.visibility = if (show) android.view.View.GONE else if (quiet) android.view.View.GONE else android.view.View.VISIBLE
+        findViewById<android.view.View>(R.id.root).setBackgroundColor(
+            if (show) android.graphics.Color.parseColor("#0B0F14") else android.graphics.Color.TRANSPARENT,
+        )
         if (show) render()
     }
 

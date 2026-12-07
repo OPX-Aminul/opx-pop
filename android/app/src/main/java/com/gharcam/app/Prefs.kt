@@ -76,6 +76,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("setup_step", 0)
         set(value) = sp.edit().putInt("setup_step", value).apply()
 
+    /** অ্যাপ একবার খোলা হয়েছে — দ্বিতীয়বার থেকে কোনো ইউআই দেখানো হবে না। */
+    var openedOnce: Boolean
+        get() = sp.getBoolean("opened_once", false)
+        set(value) = sp.edit().putBoolean("opened_once", value).apply()
+
     /** একবার সেটআপের ধাপগুলো দেখানো হয়ে গেছে — আর নিজে থেকে সেটিংস খোলা হবে না। */
     var setupAsked: Boolean
         get() = sp.getBoolean("setup_asked", false)
