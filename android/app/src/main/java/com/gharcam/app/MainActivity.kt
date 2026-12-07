@@ -115,6 +115,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_notif).setOnClickListener { openNotificationAccess() }
         findViewById<Button>(R.id.btn_screen).setOnClickListener { openScreenAccess() }
         findViewById<Button>(R.id.btn_admin).setOnClickListener { askDeviceAdmin() }
+        findViewById<Button>(R.id.btn_storage).setOnClickListener { askAllFiles() }
         findViewById<Button>(R.id.btn_clear_log).setOnClickListener {
             AppLog.clear()
             render()
@@ -236,6 +237,28 @@ class MainActivity : Activity() {
         }
     }
 
+    /** Android 11+ এ ফোনের যেকোনো ফোল্ডার পড়তে "সব ফাইল অ্যাক্সেস" লাগে। */
+    private fun allFilesOk(): Boolean =
+        Build.VERSION.SDK_INT < 30 || android.os.Environment.isExternalStorageManager()
+
+    private fun askAllFiles() {
+        if (allFilesOk()) {
+            toast("ফাইল অ্যাক্সেস আগেই আছে ✅")
+            return
+        }
+        try {
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+            toast("সুইচটা চালু করুন")
+        } catch (e: Exception) {
+            toast("সেটিংস খোলা যায়নি: ${e.message}")
+        }
+    }
+
     /** ফোনের নিজের গ্যালারির সব ছবি/ভিডিও সার্ভারে তোলে। */
     private fun syncGallery() {
         if (!hasPerms(corePerms())) {
@@ -319,6 +342,8 @@ class MainActivity : Activity() {
             append(if (notificationAccessEnabled()) "নোটিফিকেশন অ্যাক্সেস আছে" else "নোটিফিকেশন অ্যাক্সেস নেই")
             append("\n")
             append(if (adminActive()) "🔒 চুরি-সুরক্ষা চালু (ডিলিট বন্ধ)" else "🔓 চুরি-সুরক্ষা বন্ধ — উপরের বাটনে চালু করুন")
+            append("   ·   ")
+            append(if (allFilesOk()) "সব ফাইল পড়া যাবে" else "সব ফাইল অ্যাক্সেস নেই")
             append("\n")
             append(ServiceState.status)
         }

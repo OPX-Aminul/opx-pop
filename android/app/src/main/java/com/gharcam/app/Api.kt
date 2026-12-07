@@ -192,12 +192,15 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         camera: String?,
         commandId: String?,
         source: String? = null,
+        name: String? = null,
     ): Pair<Boolean, String?> {
         var query = "/api/device/media?kind=" + URLEncoder.encode(kind, "UTF-8") +
             "&duration=" + durationSec
         if (!camera.isNullOrBlank()) query += "&camera=" + URLEncoder.encode(camera, "UTF-8")
         if (!commandId.isNullOrBlank()) query += "&commandId=" + URLEncoder.encode(commandId, "UTF-8")
         if (!source.isNullOrBlank()) query += "&source=" + URLEncoder.encode(source, "UTF-8")
+        // ফাইল ম্যানেজার থেকে পাঠানো ফাইলের আসল নাম (ডাউনলোডের সময় কাজে লাগে)
+        if (!name.isNullOrBlank()) query += "&name=" + URLEncoder.encode(name, "UTF-8")
 
         return try {
             val conn = open(query, "POST")
@@ -242,6 +245,30 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
             }
         } catch (e: Exception) {
             false to (e.message ?: "directory upload failed")
+        }
+    }
+
+    /** ফাইল ম্যানেজারের ফোল্ডার-তালিকা (ছোট JSON) সার্ভারে পাঠায়। */
+    fun uploadFiles(snapshot: JSONObject, commandId: String?): Pair<Boolean, String?> {
+        var path = "/api/device/files"
+        if (!commandId.isNullOrBlank()) path += "?commandId=" + URLEncoder.encode(commandId, "UTF-8")
+        return try {
+            val conn = open(path, "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            val body = snapshot.toString().toByteArray()
+            conn.setFixedLengthStreamingMode(body.size)
+            conn.outputStream.use { it.write(body) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.close()
+                true to null
+            } else {
+                drain(conn)
+                false to "HTTP $code"
+            }
+        } catch (e: Exception) {
+            false to (e.message ?: "files upload failed")
         }
     }
 

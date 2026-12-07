@@ -550,6 +550,18 @@ button.dir-call {
 }
 button.dir-call:hover { background: var(--panel-2); }
 
+/* ফাইল ম্যানেজার */
+.app-icon[data-screen="files"] .ai-ico { background: linear-gradient(160deg, #5c4a2a, #211a0c); border-color: #82683a; }
+.path-bar { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.files-path {
+  flex: 1; min-width: 0; font-size: 12px; color: #9fd3b0;
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 8px; padding: 8px 10px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  direction: ltr; text-align: left;
+}
+.sub-h { font-size: 14px; margin: 20px 0 4px; color: #c9d6e3; font-weight: 600; }
+
 /* চুরি-সুরক্ষা (ডিভাইস অ্যাডমিন) */
 .dc-guard {
   margin-top: 8px; font-size: 12px; color: #d9a441;

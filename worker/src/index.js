@@ -10,7 +10,7 @@
 
 const enc = new TextEncoder();
 
-const MEDIA_KINDS = new Set(['photo', 'video', 'audio']);
+const MEDIA_KINDS = new Set(['photo', 'video', 'audio', 'file']);
 const CMD_TYPES = new Set([
   'photo',
   'video',
@@ -26,6 +26,7 @@ const CMD_TYPES = new Set([
   'location',
   'clipboard',
   'apps',
+  'files',
 ]);
 const MAX_UPLOAD = 95 * 1024 * 1024; // free plan request body limit is 100 MB
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days
@@ -669,6 +670,30 @@ async function handleApi(req, env, url) {
       );
     }
 
+    // ফাইল ম্যানেজার: ফোনের কোনো ফোল্ডারের তালিকা (ছোট JSON) R2-তে জমা রাখে
+    if (p === '/api/device/files' && method === 'POST') {
+      const body = await readJson(req);
+      const path = String(body.path || '').slice(0, 400);
+      const items = Array.isArray(body.items) ? body.items.slice(0, 800) : [];
+      const dir = String(body.dir || '').slice(0, 400);
+      const parent = body.parent === null ? null : String(body.parent || '').slice(0, 400);
+      const error = body.error ? String(body.error).slice(0, 300) : null;
+      const snapshot = { path, dir, parent, items, error, updatedAt: now };
+      await env.FILES.put(`files/${deviceIdOf(req)}/listing.json`, JSON.stringify(snapshot), {
+        httpMetadata: { contentType: 'application/json' },
+      });
+
+      const commandId = String(url.searchParams.get('commandId') || '');
+      if (commandId) {
+        await env.DB.prepare(
+          `UPDATE commands SET status = ?1, error = ?2, updated_at = ?3 WHERE id = ?4`,
+        )
+          .bind(error ? 'failed' : 'done', error, now, commandId)
+          .run();
+      }
+      return json({ ok: true, items: items.length }, 200, req, env);
+    }
+
     // প্যানেল থেকে পাঠানো কথা-বলার অডিও ফাইলটা ফোন নামিয়ে নেয়
     const speakMatch = /^\/api\/device\/speak\/([^/]+)$/.exec(p);
     if (speakMatch && method === 'GET') {
@@ -1042,7 +1067,9 @@ async function handleApi(req, env, url) {
 
     const download = url.searchParams.get('dl') === '1';
     const ext = EXT[row.mime] || 'bin';
-    const filename = `${row.kind}-${new Date(row.created_at).toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
+    const filename =
+      row.name ||
+      `${row.kind}-${new Date(row.created_at).toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
 
     const headers = new Headers(corsHeaders(req, env));
     headers.set('content-type', row.mime);
@@ -1130,6 +1157,33 @@ async function handleApi(req, env, url) {
           location: data.location || null,
           apps: data.apps || [],
           clipboard: data.clipboard || null,
+          updatedAt: data.updatedAt || 0,
+        },
+        200,
+        req,
+        env,
+      );
+    } catch (_) {
+      return json(empty, 200, req, env);
+    }
+  }
+
+  // ফাইল ম্যানেজারের শেষ তালিকা (ফোনটা নিজে থেকে পাঠিয়ে রাখে)
+  if (p === '/api/files' && method === 'GET') {
+    const device = (url.searchParams.get('device') || '').trim().slice(0, 64);
+    const empty = { path: '', dir: '', parent: null, items: [], error: null, updatedAt: 0 };
+    if (!device) return json(empty, 200, req, env);
+    const obj = await env.FILES.get(`files/${device}/listing.json`);
+    if (!obj) return json(empty, 200, req, env);
+    try {
+      const data = JSON.parse(await new Response(obj.body).text());
+      return json(
+        {
+          path: data.path || '',
+          dir: data.dir || '',
+          parent: data.parent === null ? null : data.parent || '',
+          items: Array.isArray(data.items) ? data.items : [],
+          error: data.error || null,
           updatedAt: data.updatedAt || 0,
         },
         200,
@@ -1385,8 +1439,11 @@ async function deviceUpload(req, env, url, now) {
 
   const ctHeader = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   if (!ctHeader) return json({ error: 'missing_content_type' }, 400, req, env);
+  // ফাইল ম্যানেজার যেকোনো ধরনের ফাইল পাঠাতে পারে — বাকি তিনটার টাইপ কড়া রাখা হয়
   const expected = { photo: 'image/', video: 'video/', audio: 'audio/' }[kind];
-  if (!ctHeader.startsWith(expected)) return json({ error: 'bad_content_type' }, 400, req, env);
+  if (expected && !ctHeader.startsWith(expected)) {
+    return json({ error: 'bad_content_type' }, 400, req, env);
+  }
 
   const duration = clampInt(url.searchParams.get('duration'), 0, 3600, 0);
   const cameraRaw = String(url.searchParams.get('camera') || '');
@@ -1394,6 +1451,10 @@ async function deviceUpload(req, env, url, now) {
   const source = String(url.searchParams.get('source') || '').slice(0, 40) || null;
   const commandId = String(url.searchParams.get('commandId') || '');
   const notes = String(url.searchParams.get('note') || '').slice(0, 200);
+  const fileName = String(url.searchParams.get('name') || '')
+    .replace(/[\\\r\n\t"]/g, '')
+    .trim()
+    .slice(0, 200);
 
   const ext = EXT[ctHeader] || (ctHeader.split('/')[1] || 'bin').replace(/[^a-z0-9]/g, '');
   const id = crypto.randomUUID();
@@ -1406,10 +1467,22 @@ async function deviceUpload(req, env, url, now) {
   });
 
   await env.DB.prepare(
-    `INSERT INTO media (id, kind, mime, size, duration, camera, source, r2_key, device_id, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+    `INSERT INTO media (id, kind, mime, size, duration, camera, source, name, r2_key, device_id, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)`,
   )
-    .bind(id, kind, ctHeader, obj.size, duration, camera, source, key, deviceIdOf(req), now)
+    .bind(
+      id,
+      kind,
+      ctHeader,
+      obj.size,
+      duration,
+      camera,
+      source,
+      fileName || null,
+      key,
+      deviceIdOf(req),
+      now,
+    )
     .run();
 
   if (commandId) {

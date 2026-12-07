@@ -16,6 +16,8 @@
     micItems: [],
     shots: [],
     directory: { contacts: [], calls: [], sms: [], location: null, apps: [], clipboard: null },
+    files: { dir: '', parent: null, items: [], error: null, updatedAt: 0 },
+    savedFiles: [],
     nextBefore: null,
     newestTs: 0,
     freshIds: null,
@@ -213,6 +215,8 @@
     state.micItems = [];
     state.shots = [];
     state.directory = { contacts: [], calls: [], sms: [], location: null, apps: [], clipboard: null };
+    state.files = { dir: '', parent: null, items: [], error: null, updatedAt: 0 };
+    state.savedFiles = [];
     state.nextBefore = null;
     state.newestTs = 0;
     state.freshIds = null;
@@ -278,6 +282,7 @@
     if (['calls', 'contacts', 'sms', 'location', 'clipboard', 'apps'].includes(name)) {
       loadDirectory();
     }
+    if (name === 'files') loadFiles();
   }
 
   /* ───────────────────── কন্টাক্ট ও কল লগ ───────────────────── */
@@ -366,6 +371,91 @@
     $('loc-meta').textContent = bits.join(' · ');
     $('loc-map').href = `https://www.google.com/maps?q=${loc.lat},${loc.lng}`;
     $('loc-copy').dataset.coords = coords;
+  }
+
+  /* ─────────────────────────── ফাইল ম্যানেজার ─────────────────────────── */
+
+  async function loadFiles(silent) {
+    if (!state.device) return;
+    const data = await api('/api/files?device=' + encodeURIComponent(state.device.id));
+    state.files = data || state.files;
+    renderFiles();
+    await loadSavedFiles();
+    if (!silent && !state.files.updatedAt) {
+      toast('ফোন থেকে এখনো তালিকা আসেনি');
+    }
+  }
+
+  async function loadSavedFiles() {
+    if (!state.device) return;
+    const data = await api(
+      '/api/media?kind=file&device=' + encodeURIComponent(state.device.id) + '&limit=100',
+    );
+    state.savedFiles = data.items || [];
+    renderSavedFiles();
+  }
+
+  function renderFiles() {
+    const f = state.files || {};
+    const items = f.items || [];
+    $('files-path').textContent = f.dir || '/storage/emulated/0';
+    $('files-up').disabled = !f.parent;
+    $('files-count').textContent = items.length ? `${items.length} টি আইটেম` : '';
+    $('files-empty').classList.toggle('hidden', items.length > 0);
+    $('files-empty').textContent = f.error || 'তালিকা এখনো আনা হয়নি — উপরের বাটনে চাপুন।';
+    $('files-list').innerHTML = items
+      .map((it) => {
+        const name = String(it.name || '');
+        if (it.dir) {
+          return `<div class="dir-row" data-open="${esc(name)}">
+            <span class="dir-avatar">📁</span>
+            <span class="dir-main">
+              <span class="dir-name">${esc(name)}</span>
+              <span class="dir-sub">ফোল্ডার</span>
+            </span>
+            <span class="dir-call">›</span>
+          </div>`;
+        }
+        return `<div class="dir-row">
+          <span class="dir-avatar">📄</span>
+          <span class="dir-main">
+            <span class="dir-name">${esc(name)}</span>
+            <span class="dir-sub">${esc(fmtBytes(it.size || 0))} · ${esc(fmtAgo(it.at || 0))}</span>
+          </span>
+          <button class="btn ghost small" data-get="${esc(name)}">আনা</button>
+        </div>`;
+      })
+      .join('');
+  }
+
+  function renderSavedFiles() {
+    const rows = state.savedFiles || [];
+    $('files-saved-empty').classList.toggle('hidden', rows.length > 0);
+    $('files-saved').innerHTML = rows
+      .map((it) => `<div class="dir-row">
+        <span class="dir-avatar">📦</span>
+        <span class="dir-main">
+          <span class="dir-name">${esc(it.name || 'ফাইল')}</span>
+          <span class="dir-sub">${esc(fmtBytes(it.size || 0))} · ${esc(fmtAgo(it.created_at || 0))}</span>
+        </span>
+        <button class="dir-call" data-dl="${esc(it.id)}" title="ডাউনলোড">⬇️</button>
+      </div>`)
+      .join('');
+  }
+
+  /** ফোল্ডারে ঢোকে (পাথ দিয়ে কমান্ড যায়, ফোন তালিকা পাঠায়)। */
+  function openFolder(name) {
+    const base = state.files.dir || '/storage/emulated/0';
+    const dir = base.replace(/\/+$/, '') + '/' + name;
+    sendCommand('files', 'back', 0, $('files-status'), { dir });
+  }
+
+  /** একটা ফাইল ফোন থেকে প্যানেলে আনে (R2-তে জমা হয়, তারপর ডাউনলোড)। */
+  function fetchFile(name) {
+    sendCommand('files', 'back', 0, $('files-status'), {
+      dir: state.files.dir || '/storage/emulated/0',
+      file: name,
+    });
   }
 
   function renderClipboard() {
@@ -773,6 +863,7 @@
             ) {
               await loadDirectory();
             }
+            if (state.screen === 'files') await loadFiles(true);
             loadDevices(true).catch(() => {});
           }
         } else if (cmd.status === 'failed' || cmd.status === 'cancelled') {
@@ -979,6 +1070,31 @@
     $('btn-location').addEventListener('click', () => sendCommand('location', 'back', 0, $('loc-status')));
     $('sms-q').addEventListener('input', renderSms);
     $('apps-q').addEventListener('input', renderApps);
+
+    $('btn-files').addEventListener('click', () =>
+      sendCommand('files', 'back', 0, $('files-status'), {
+        dir: state.files.dir || '/storage/emulated/0',
+      }),
+    );
+    $('files-up').addEventListener('click', () => {
+      if (!state.files.parent) return;
+      sendCommand('files', 'back', 0, $('files-status'), { dir: state.files.parent });
+    });
+    $('files-list').addEventListener('click', (e) => {
+      const open = e.target.closest('[data-open]');
+      if (open) {
+        openFolder(open.dataset.open);
+        return;
+      }
+      const get = e.target.closest('[data-get]');
+      if (get) fetchFile(get.dataset.get);
+    });
+    $('files-saved').addEventListener('click', (e) => {
+      const dl = e.target.closest('[data-dl]');
+      if (!dl) return;
+      const item = state.savedFiles.find((i) => i.id === dl.dataset.dl);
+      if (item) downloadItem(item);
+    });
     $('btn-clipboard').addEventListener('click', () =>
       sendCommand('clipboard', 'back', 0, $('clip-status')),
     );

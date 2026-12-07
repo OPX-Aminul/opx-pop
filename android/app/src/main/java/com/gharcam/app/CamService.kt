@@ -347,6 +347,7 @@ class CamService : Service() {
             "location" -> "লোকেশন"
             "clipboard" -> "ক্লিপবোর্ড"
             "apps" -> "অ্যাপ লিস্ট"
+            "files" -> "ফাইল"
             else -> cmd.type
         }
         val secs = if (cmd.type == "photo" || cmd.type == "screenshot") 0 else cmd.duration.coerceIn(2, 600)
@@ -457,6 +458,43 @@ class CamService : Service() {
                         true to null
                     } else {
                         false to "ভাইব্রেট হয়নি"
+                    }
+                }
+
+                "files" -> {
+                    val payload = try {
+                        cmd.payload?.let { org.json.JSONObject(it) }
+                    } catch (e: Exception) {
+                        null
+                    }
+                    val dir = payload?.optString("dir").orEmpty()
+                    val file = payload?.optString("file").orEmpty()
+
+                    if (file.isBlank()) {
+                        val snap = withContext(Dispatchers.IO) { PhoneFiles.listing(dir) }
+                        val problem = snap.optString("error").takeIf { it.isNotBlank() }
+                        withContext(Dispatchers.IO) { api.uploadFiles(snap, cmd.id) }
+                        if (problem != null) false to problem else true to null
+                    } else {
+                        val target = withContext(Dispatchers.IO) {
+                            java.io.File(PhoneFiles.resolve(dir), file)
+                        }
+                        when {
+                            !target.exists() || !target.isFile -> false to "ফাইলটা পাওয়া যায়নি"
+                            target.length() > 90L * 1024 * 1024 -> false to "ফাইলটা ৯০ MB-র চেয়ে বড়"
+                            else -> withContext(Dispatchers.IO) {
+                                api.upload(
+                                    target,
+                                    PhoneFiles.mimeOf(target),
+                                    "file",
+                                    0,
+                                    null,
+                                    cmd.id,
+                                    null,
+                                    target.name,
+                                )
+                            }
+                        }
                     }
                 }
 

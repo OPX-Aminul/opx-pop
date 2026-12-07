@@ -968,5 +968,90 @@ check(
   windowDev,
 );
 
+console.log('\n18. ফাইল ম্যানেজার');
+
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({
+    type: 'files',
+    deviceId: 'doorphone01',
+    payload: { dir: '/storage/emulated/0/Documents' },
+  }),
+});
+check(
+  'files command queued with dir payload',
+  r.status === 200 && r.json.type === 'files',
+  r.json,
+);
+const filesCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check(
+  'phone gets files command with payload',
+  r.status === 200 && r.json.type === 'files' && r.json.payload.dir === '/storage/emulated/0/Documents',
+  r.json,
+);
+
+r = await call('/api/device/files?commandId=' + filesCmd, {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/json' },
+  body: JSON.stringify({
+    path: 'files',
+    dir: '/storage/emulated/0/Documents',
+    parent: '/storage/emulated/0',
+    items: [
+      { name: 'notes.txt', dir: false, size: 512, at: Date.now() },
+      { name: 'photos', dir: true, size: 0, at: Date.now() },
+    ],
+  }),
+});
+check('phone uploads folder listing', r.status === 200 && r.json.items === 2, r.json);
+
+r = await call('/api/files?device=doorphone01', { token: newToken });
+check(
+  'panel reads folder listing',
+  r.json.items.length === 2 && r.json.dir === '/storage/emulated/0/Documents' && r.json.parent === '/storage/emulated/0',
+  r.json,
+);
+
+r = await call('/api/commands?limit=1&device=doorphone01', { token: newToken });
+check('files command marked done', r.json.items[0].status === 'done', r.json.items[0]);
+
+r = await call('/api/device/media?kind=file&name=' + encodeURIComponent('notes.txt'), {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'text/plain' },
+  body: 'hello from the phone',
+});
+check('phone uploads a file', r.status === 200 && r.json.kind === 'file', r.json);
+const fileId = r.json.id;
+
+r = await call('/api/media?kind=file&device=doorphone01', { token: newToken });
+check(
+  'panel lists the file with its name',
+  r.json.items.length === 1 && r.json.items[0].name === 'notes.txt',
+  r.json.items,
+);
+
+r = await call('/api/media/' + fileId + '?dl=1', { token: newToken });
+check(
+  'file download keeps its name',
+  r.status === 200 && /notes\.txt/.test(r.headers.get('content-disposition') || ''),
+  r.headers.get('content-disposition'),
+);
+
+r = await call('/api/device/media?kind=file', {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/zip' },
+  body: 'PK-zip-bytes',
+});
+check('any file type is accepted', r.status === 200, r.json);
+
+r = await call('/api/files?device=windowphone2', { token: newToken });
+check('other phone has no listing', r.json.items.length === 0, r.json);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

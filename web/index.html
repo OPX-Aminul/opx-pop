@@ -118,6 +118,10 @@
           <span class="ai-ico">🗂️</span>
           <span class="ai-label">অ্যাপ লিস্ট</span>
         </button>
+        <button class="app-icon" data-screen="files">
+          <span class="ai-ico">📁</span>
+          <span class="ai-label">ফাইল</span>
+        </button>
       </div>
 
       <button id="btn-more" class="more-btn">আরও ফিচার দেখুন</button>
@@ -125,7 +129,6 @@
       <div id="more-list" class="more-list hidden">
         <p class="muted small">এগুলো আস্তে আস্তে যোগ হবে — এখনো চালু হয়নি।</p>
         <div class="more-grid">
-          <span class="more-item">📁 ফাইল</span>
         </div>
       </div>
     </section>
@@ -427,6 +430,30 @@
       <div id="apps-count" class="muted small"></div>
       <div id="apps-list" class="dir-list"></div>
       <div id="apps-empty" class="empty hidden">এখনো অ্যাপ লিস্ট আনা হয়নি।</div>
+    </section>
+
+    <!-- ফাইল ম্যানেজার -->
+    <section id="screen-files" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>ফাইল</h2>
+        <span id="files-status" class="muted small"></span>
+      </div>
+      <p class="muted small">ফোনের ফোল্ডার আর ফাইল — ডকুমেন্ট, জিপ, অ্যাপের লগ, যা দরকার। ফোল্ডারে চাপ দিয়ে ভেতরে যান, ফাইলে <b>আনা</b> চাপলে ফোন থেকে প্যানেলে চলে আসে।</p>
+
+      <div class="path-bar">
+        <button id="files-up" class="btn ghost small">⬆️ উপরে</button>
+        <span id="files-path" class="files-path">/storage/emulated/0</span>
+      </div>
+      <button id="btn-files" class="btn primary wide">🔄 এই ফোল্ডারের তালিকা আনুন</button>
+
+      <div id="files-count" class="muted small"></div>
+      <div id="files-list" class="dir-list"></div>
+      <div id="files-empty" class="empty hidden">তালিকা এখনো আনা হয়নি — উপরের বাটনে চাপুন।</div>
+
+      <h3 class="sub-h">প্যানেলে আনা ফাইল</h3>
+      <div id="files-saved" class="dir-list"></div>
+      <div id="files-saved-empty" class="empty hidden">এখনো কোনো ফাইল আনা হয়নি।</div>
     </section>
 
   </div>

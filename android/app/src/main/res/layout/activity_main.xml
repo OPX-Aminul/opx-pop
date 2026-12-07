@@ -215,6 +215,24 @@
             android:textSize="11sp" />
 
         <Button
+            android:id="@+id/btn_storage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#17222E"
+            android:text="📁 সব ফাইল অ্যাক্সেস দিন (ফাইল ম্যানেজার)"
+            android:textColor="#C9D6E3"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="এই অনুমতি না দিলে ফোনের Documents/Download ফোল্ডার দেখা যাবে না (নিজের ফাইলগুলো অবশ্য দেখা যাবে)।"
+            android:textColor="#6F8296"
+            android:textSize="11sp" />
+
+        <Button
             android:id="@+id/btn_gallery_sync"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
