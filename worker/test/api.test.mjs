@@ -350,5 +350,38 @@ check('clear all notifications', r.status === 200, r.json);
 r = await call('/api/notifications', { token: newToken });
 check('notifications empty after clear', r.json.items.length === 0, r.json.items.length);
 
+console.log('\n8. gallery live polling + download');
+const pollBase = Date.now();
+r = await call('/api/device/media?kind=photo&camera=back&source=motion', {
+  method: 'POST',
+  device: freshDevice,
+  body: fakeJpeg,
+  headers: { 'content-type': 'image/jpeg' },
+});
+check('motion photo stored', r.status === 200, r.json);
+const motionId = r.json.id;
+
+r = await call('/api/media?after=' + (pollBase - 1), { token: newToken });
+check('incremental after= returns the new photo', r.json.items.some((i) => i.id === motionId), r.json.items.length);
+r = await call('/api/media?after=' + Date.now(), { token: newToken });
+check('after= with current time returns nothing', r.json.items.length === 0, r.json.items.length);
+
+r = await call('/api/media', { token: newToken });
+const motionItem = r.json.items.find((i) => i.id === motionId);
+check('source=motion saved in D1', motionItem && motionItem.source === 'motion', motionItem);
+
+const dlRes = await worker.fetch(
+  new Request(BASE + '/api/media/' + motionId + '?t=' + encodeURIComponent(newToken) + '&dl=1'),
+  env,
+);
+const cd = dlRes.headers.get('content-disposition') || '';
+check('dl=1 makes it an attachment with filename', cd.startsWith('attachment') && cd.includes('.jpg'), cd);
+
+const inlineRes = await worker.fetch(
+  new Request(BASE + '/api/media/' + motionId + '?t=' + encodeURIComponent(newToken)),
+  env,
+);
+check('normal request stays inline', (inlineRes.headers.get('content-disposition') || '').startsWith('inline'), inlineRes.headers.get('content-disposition'));
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

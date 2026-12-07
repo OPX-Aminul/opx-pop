@@ -176,6 +176,36 @@
             android:textColor="#C9D6E3"
             android:textSize="13sp" />
 
+        <CheckBox
+            android:id="@+id/chk_motion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="মোশন/সেন্সর অ্যালার্টে নিজে ছবি তুলে গ্যালারিতে রাখবে"
+            android:textColor="#C9D6E3"
+            android:textSize="14sp" />
+
+        <EditText
+            android:id="@+id/in_motion_filter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#121820"
+            android:hint="কোন অ্যাপ/শব্দ? খালি = সব নোটিফিকেশন"
+            android:inputType="text"
+            android:padding="13dp"
+            android:singleLine="true"
+            android:textColor="#E6EDF3"
+            android:textColorHint="#4C5D6E"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="খালি রাখলে যেকোনো নোটিফিকেশনেই ছবি উঠবে (৩০ সেকেন্ড কুলডাউন)। শুধু দরজার সেন্সর চাইলে ওই অ্যাপের নাম লিখুন।"
+            android:textColor="#6F8296"
+            android:textSize="11sp" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

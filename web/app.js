@@ -189,7 +189,7 @@
       if (document.hidden) return;
       try {
         await refreshOverview();
-        await refreshGallery(true, true);
+        await pollGallery();
         await loadNotifications(true);
       } catch {
         /* offline — ignore */
@@ -238,12 +238,35 @@
     if (reset) {
       state.items = items;
       state.nextBefore = data.nextBefore;
+      state.newestTs = items.length ? items[0].created_at : 0;
     } else {
       state.items = state.items.concat(items);
       state.nextBefore = data.nextBefore;
     }
     renderGallery();
     if (!silent && !reset) toast('আরও লোড হয়েছে');
+  }
+
+  /**
+   * লাইভ পোলিং: শুধু নতুন ফাইলগুলো চায় (after=...), তাই D1-এ প্রতি বার
+   * ৩০টা সারি পড়ার বদলে সাধারণত ০ বা ১টা সারি পড়া হয়।
+   */
+  async function pollGallery() {
+    if (!state.newestTs) {
+      await refreshGallery(true, true);
+      return;
+    }
+    const qs = new URLSearchParams({ after: String(state.newestTs), limit: '50' });
+    if (state.kind !== 'all') qs.set('kind', state.kind);
+    const data = await api('/api/media?' + qs.toString());
+    const items = data.items || [];
+    if (!items.length) return;
+
+    state.items = items.concat(state.items);
+    state.newestTs = items[0].created_at;
+    state.freshIds = new Set(items.map((i) => i.id));
+    renderGallery();
+    toast(`${items.length} টি নতুন ফাইল এসেছে`);
   }
 
   function renderGallery() {
@@ -253,25 +276,32 @@
     grid.innerHTML = state.items
       .map((it) => {
         const src = mediaUrl(it);
+        const dl = src + '&dl=1';
         const label = it.kind === 'photo' ? 'ছবি' : it.kind === 'video' ? 'ভিডিও' : 'অডিও';
+        const motion = it.source === 'motion' ? 'মোশন' : '';
+        const fresh = state.freshIds && state.freshIds.has(it.id) ? ' fresh' : '';
+        const dlBtn = `<a class="tile-dl" href="${esc(dl)}" download title="ডাউনলোড">⬇</a>`;
         if (it.kind === 'photo') {
-          return `<div class="tile" data-id="${esc(it.id)}">
+          return `<div class="tile${fresh}" data-id="${esc(it.id)}">
             <img loading="lazy" src="${esc(src)}" alt="${label}">
-            <span class="badge">${label}</span>
+            <span class="badge">${label}${motion ? ' · ' + motion : ''}</span>
             <span class="time">${esc(fmtTime(it.created_at))}</span>
+            ${dlBtn}
           </div>`;
         }
         if (it.kind === 'video') {
-          return `<div class="tile" data-id="${esc(it.id)}">
+          return `<div class="tile${fresh}" data-id="${esc(it.id)}">
             <video src="${esc(src)}" preload="metadata" muted playsinline></video>
             <span class="badge">▶ ${label}</span>
             <span class="time">${esc(fmtDur(it.duration) || fmtTime(it.created_at))}</span>
+            ${dlBtn}
           </div>`;
         }
-        return `<div class="tile audio-tile" data-id="${esc(it.id)}">
+        return `<div class="tile audio-tile${fresh}" data-id="${esc(it.id)}">
           <span class="big">🎙️</span>
           <span class="dur">${esc(fmtDur(it.duration))} · ${esc(fmtTime(it.created_at))}</span>
           <span class="badge">অডিও</span>
+          ${dlBtn}
         </div>`;
       })
       .join('');
@@ -294,7 +324,7 @@
     if (item.duration) parts.push(fmtDur(item.duration));
     if (item.camera) parts.push(item.camera === 'front' ? 'সামনের ক্যামেরা' : 'পেছনের ক্যামেরা');
     $('lb-info').textContent = parts.join(' · ');
-    $('lb-download').href = src;
+    $('lb-download').href = src + '&dl=1';
     $('lb-download').setAttribute('download', `${item.kind}-${item.id}`);
     $('lb-delete').dataset.id = item.id;
     $('lightbox').classList.remove('hidden');
@@ -466,10 +496,13 @@
       document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
       state.kind = t.dataset.kind;
       state.nextBefore = null;
+      state.newestTs = 0;
+      state.freshIds = null;
       refreshGallery(true, true).catch((err) => toast(err.message));
     });
 
     $('gal-grid').addEventListener('click', (e) => {
+      if (e.target.closest('.tile-dl')) return; // ডাউনলোড বাটনে ক্লিক করলে লাইটবক্স খুলবে না
       const tile = e.target.closest('.tile');
       if (!tile) return;
       const item = state.items.find((i) => i.id === tile.dataset.id);

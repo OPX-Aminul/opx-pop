@@ -107,11 +107,13 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         durationSec: Int,
         camera: String?,
         commandId: String?,
+        source: String? = null,
     ): Pair<Boolean, String?> {
         var query = "/api/device/media?kind=" + URLEncoder.encode(kind, "UTF-8") +
             "&duration=" + durationSec
         if (!camera.isNullOrBlank()) query += "&camera=" + URLEncoder.encode(camera, "UTF-8")
         if (!commandId.isNullOrBlank()) query += "&commandId=" + URLEncoder.encode(commandId, "UTF-8")
+        if (!source.isNullOrBlank()) query += "&source=" + URLEncoder.encode(source, "UTF-8")
 
         return try {
             val conn = open(query, "POST")

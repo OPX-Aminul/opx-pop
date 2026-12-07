@@ -28,6 +28,8 @@ class MainActivity : Activity() {
     private lateinit var inToken: EditText
     private lateinit var inLabel: EditText
     private lateinit var chkAuto: CheckBox
+    private lateinit var chkMotion: CheckBox
+    private lateinit var inMotionFilter: EditText
     private lateinit var tvStatus: TextView
     private lateinit var tvLog: TextView
 
@@ -65,6 +67,12 @@ class MainActivity : Activity() {
         inToken.setText(prefs.deviceToken)
         inLabel.setText(prefs.deviceLabel)
         chkAuto.isChecked = prefs.autoStart
+
+        chkMotion = findViewById(R.id.chk_motion)
+        inMotionFilter = findViewById(R.id.in_motion_filter)
+        chkMotion.isChecked = prefs.motionCapture
+        inMotionFilter.setText(prefs.motionFilter)
+        chkMotion.setOnCheckedChangeListener { _, checked -> prefs.motionCapture = checked }
 
         findViewById<Button>(R.id.btn_start).setOnClickListener { startCamService() }
         findViewById<Button>(R.id.btn_stop).setOnClickListener {
@@ -116,6 +124,8 @@ class MainActivity : Activity() {
         prefs.deviceToken = token
         prefs.deviceLabel = inLabel.text.toString().trim().ifBlank { "আমার ফোন" }
         prefs.autoStart = chkAuto.isChecked
+        prefs.motionCapture = chkMotion.isChecked
+        prefs.motionFilter = inMotionFilter.text.toString().trim()
 
         val runIntent = intent ?: CamService.intent(this, CamService.ACTION_START)
         ContextCompat.startForegroundService(this, runIntent)

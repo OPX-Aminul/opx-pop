@@ -9,6 +9,7 @@
   --accent-2: #16a34a;
   --danger: #ef4444;
   --radius: 14px;
+  --accent-soft: #1d5135;
 }
 
 * { box-sizing: border-box; }
@@ -162,6 +163,16 @@ input[readonly] { color: var(--muted); }
   font-size: 11px; padding: 3px 7px; border-radius: 999px;
   background: rgba(0,0,0,.66); color: #dfe9f3; letter-spacing: .02em;
 }
+.tile.fresh { border-color: #1d5135; box-shadow: 0 0 0 1px #1d5135 inset; }
+.tile-dl {
+  position: absolute; top: 6px; right: 6px;
+  width: 30px; height: 30px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: rgba(0,0,0,.62); color: #e6edf3;
+  text-decoration: none; font-size: 14px;
+  border: 1px solid rgba(255,255,255,.14);
+}
+.tile-dl:hover { background: rgba(34,197,94,.85); color: #04120a; }
 .tile .time {
   position: absolute; bottom: 6px; right: 7px;
   font-size: 11px; color: #cfdae6; background: rgba(0,0,0,.6);

@@ -25,6 +25,25 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("autostart", true)
         set(value) = sp.edit().putBoolean("autostart", value).apply()
 
+    /** মোশন/সেন্সর অ্যালার্ট আসলে নিজে থেকেই ছবি তুলে গ্যালারিতে পাঠাবে। */
+    var motionCapture: Boolean
+        get() = sp.getBoolean("motion_capture", false)
+        set(value) = sp.edit().putBoolean("motion_capture", value).apply()
+
+    /** খালি = সব নোটিফিকেশন; নাহলে অ্যাপের নাম/প্যাকেজ/টেক্সটে এই শব্দ থাকলেই ছবি উঠবে। */
+    var motionFilter: String
+        get() = sp.getString("motion_filter", "") ?: ""
+        set(value) = sp.edit().putString("motion_filter", value).apply()
+
+    /** দুইটা অটো-ছবির মাঝে কমপক্ষে কত সেকেন্ড। */
+    var motionCooldownSec: Int
+        get() = sp.getInt("motion_cooldown", 30)
+        set(value) = sp.edit().putInt("motion_cooldown", value).apply()
+
+    var lastMotionCapture: Long
+        get() = sp.getLong("last_motion_capture", 0L)
+        set(value) = sp.edit().putLong("last_motion_capture", value).apply()
+
     val isConfigured: Boolean
         get() = serverUrl.startsWith("http") && deviceToken.isNotBlank()
 }

@@ -3,6 +3,7 @@ package com.gharcam.app
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.util.UUID
 
@@ -49,6 +50,34 @@ class NotifListener : NotificationListenerService() {
         NotifQueue.add(this, item)
         NotifQueue.flushAsync(this)
         AppLog.add("নোটিফিকেশন: $app — ${title.ifBlank { text }.take(60)}")
+
+        maybeMotionCapture(sbn.packageName, app, title, text)
+    }
+
+    /**
+     * মোশন সেন্সর/দরজার অ্যালার্ট এলে সাথে সাথে ক্যামেরা দিয়ে ছবি তুলে গ্যালারিতে পাঠায়।
+     * Cooldown দেওয়া আছে যাতে একই মোশনে ১০০টা ছবি না ওঠে।
+     */
+    private fun maybeMotionCapture(pkg: String, app: String, title: String, text: String) {
+        val prefs = Prefs(this)
+        if (!prefs.motionCapture) return
+
+        val filter = prefs.motionFilter.trim()
+        if (filter.isNotEmpty()) {
+            val haystack = "$pkg $app $title $text".lowercase()
+            if (!haystack.contains(filter.lowercase())) return
+        }
+
+        val now = System.currentTimeMillis()
+        val cooldownMs = prefs.motionCooldownSec.coerceIn(5, 3600) * 1000L
+        if (now - prefs.lastMotionCapture < cooldownMs) return
+        prefs.lastMotionCapture = now
+
+        try {
+            ContextCompat.startForegroundService(this, CamService.intent(this, CamService.ACTION_CAPTURE))
+        } catch (e: Exception) {
+            AppLog.add("মোশন ক্যাপচার শুরু হয়নি: ${e.message}")
+        }
     }
 
     private fun appLabel(pkg: String): String = try {

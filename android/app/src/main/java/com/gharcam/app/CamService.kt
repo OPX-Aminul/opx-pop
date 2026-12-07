@@ -58,6 +58,7 @@ class CamService : Service() {
     companion object {
         const val ACTION_START = "com.gharcam.app.action.START"
         const val ACTION_STOP = "com.gharcam.app.action.STOP"
+        const val ACTION_CAPTURE = "com.gharcam.app.action.CAPTURE"
         private const val CHANNEL_ID = "gharcam_service"
         private const val NOTIF_ID = 1001
 
@@ -96,6 +97,20 @@ class CamService : Service() {
             AppLog.add("সার্ভিস বন্ধ করা হলো")
             stopSelf()
             return START_NOT_STICKY
+        }
+
+        // মোশন অ্যালার্ট → সাথে সাথে একটা ছবি তুলে গ্যালারিতে পাঠাই
+        if (intent?.action == ACTION_CAPTURE) {
+            if (!startForegroundSafe("মোশন — ছবি তুলছে…")) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            running = true
+            acquireWakeLock()
+            ServiceState.status = "মোশন — ছবি তুলছে…"
+            captureMotionPhoto()
+            if (pollJob == null) startLoop()
+            return START_STICKY
         }
 
         if (!startForegroundSafe("কমান্ডের অপেক্ষায়…")) {
@@ -200,9 +215,37 @@ class CamService : Service() {
 
     /* ──────────────────────────────── loop ──────────────────────────────── */
 
+    private fun ensureScope(): CoroutineScope {
+        scope?.let { return it }
+        val created = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope = created
+        return created
+    }
+
+    private fun captureMotionPhoto() {
+        ensureScope().launch {
+            try {
+                val file = capturePhoto(CameraSelector.LENS_FACING_BACK)
+                val (ok, err) = withContext(Dispatchers.IO) {
+                    api.upload(file, "image/jpeg", "photo", 0, "back", null, "motion")
+                }
+                file.delete()
+                AppLog.add(
+                    if (ok) "মোশন ছবি গ্যালারিতে পাঠানো হলো ✅"
+                    else "মোশন ছবি পাঠানো ব্যর্থ: $err",
+                )
+            } catch (e: Exception) {
+                AppLog.add("মোশন ক্যাপচার ব্যর্থ: ${e.message}")
+                try {
+                    provider?.unbindAll()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
     private fun startLoop() {
-        val newScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        scope = newScope
+        val newScope = ensureScope()
         var lastBeat = 0L
         pollJob = newScope.launch {
             while (isActive) {

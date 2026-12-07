@@ -139,6 +139,7 @@ const SCHEMA = [
      size INTEGER NOT NULL DEFAULT 0,
      duration INTEGER NOT NULL DEFAULT 0,
      camera TEXT,
+     source TEXT,
      r2_key TEXT NOT NULL,
      created_at INTEGER NOT NULL
    )`,
@@ -178,7 +179,15 @@ const NOTIF_RETENTION_DAYS = 5;
 let schemaPromise = null;
 function ensureSchema(env) {
   if (!schemaPromise) {
-    schemaPromise = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).catch((e) => {
+    schemaPromise = (async () => {
+      await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
+      // পুরোনো ডাটাবেসে source কলাম না থাকলে যোগ করে নেওয়া হয়
+      try {
+        await env.DB.prepare('ALTER TABLE media ADD COLUMN source TEXT').run();
+      } catch (_) {
+        /* কলাম আগেই আছে */
+      }
+    })().catch((e) => {
       schemaPromise = null;
       throw e;
     });
@@ -187,6 +196,47 @@ function ensureSchema(env) {
 }
 
 /* ------------------------------------------------------------- settings io */
+
+/**
+ * মিডিয়া কাউন্ট/সাইজ ক্যাশ করে রাখে — প্রতি ১০ মিনিটে একবারই পুরো টেবিল স্ক্যান হয়,
+ * তাই ৫,০০০ ছবি থাকলেও D1-এ বাড়তি চাপ পড়ে না। আপলোড/ডিলিটে ক্যাশ নিজেই বাতিল হয়।
+ */
+const MEDIA_STATS_TTL = 10 * 60 * 1000;
+
+async function getMediaStats(env, now, force) {
+  if (!force) {
+    const raw = await getSetting(env, 'media_stats');
+    if (raw) {
+      try {
+        const cached = JSON.parse(raw);
+        if (cached && now - cached.at < MEDIA_STATS_TTL) return cached;
+      } catch (_) {
+        /* নষ্ট ক্যাশ — আবার হিসাব করি */
+      }
+    }
+  }
+
+  const rows = await env.DB.prepare(
+    'SELECT kind, COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM media GROUP BY kind',
+  ).all();
+  const counts = { photo: 0, video: 0, audio: 0 };
+  let bytes = 0;
+  for (const r of rows.results || []) {
+    if (r.kind in counts) counts[r.kind] = r.n;
+    bytes += Number(r.bytes || 0);
+  }
+  const fresh = { at: now, counts, bytes };
+  await setSetting(env, 'media_stats', JSON.stringify(fresh));
+  return fresh;
+}
+
+async function invalidateMediaStats(env) {
+  try {
+    await env.DB.prepare("DELETE FROM settings WHERE key = 'media_stats'").run();
+  } catch (_) {
+    /* কিছু যায় আসে না */
+  }
+}
 
 async function getSetting(env, key) {
   const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?1').bind(key).first();
@@ -410,9 +460,7 @@ async function handleApi(req, env, url) {
     const device = await env.DB.prepare(
       'SELECT label, info, last_seen FROM devices ORDER BY last_seen DESC LIMIT 1',
     ).first();
-    const counts = await env.DB.prepare(
-      'SELECT kind, COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM media GROUP BY kind',
-    ).all();
+    const stats = await getMediaStats(env, now, url.searchParams.get('fresh') === '1');
     const pending = await env.DB.prepare(
       `SELECT COUNT(*) AS n FROM commands WHERE status IN ('pending', 'running')`,
     ).first();
@@ -421,12 +469,8 @@ async function handleApi(req, env, url) {
     )
       .bind(now - NOTIF_RETENTION_DAYS * 86400000)
       .first();
-    const byKind = { photo: 0, video: 0, audio: 0 };
-    let bytes = 0;
-    for (const r of counts.results || []) {
-      if (r.kind in byKind) byKind[r.kind] = r.n;
-      bytes += Number(r.bytes || 0);
-    }
+    const byKind = stats.counts;
+    const bytes = stats.bytes;
     let info = null;
     try {
       info = device && device.info ? JSON.parse(device.info) : null;
@@ -519,8 +563,9 @@ async function handleApi(req, env, url) {
     const kind = url.searchParams.get('kind');
     const limit = clampInt(url.searchParams.get('limit'), 1, 100, 30);
     const before = clampInt(url.searchParams.get('before'), 0, Number.MAX_SAFE_INTEGER, 0);
+    const after = clampInt(url.searchParams.get('after'), 0, Number.MAX_SAFE_INTEGER, 0);
     const params = [];
-    let sql = 'SELECT id, kind, mime, size, duration, camera, created_at FROM media';
+    let sql = 'SELECT id, kind, mime, size, duration, camera, source, created_at FROM media';
     const where = [];
     if (kind && MEDIA_KINDS.has(kind)) {
       params.push(kind);
@@ -529,6 +574,11 @@ async function handleApi(req, env, url) {
     if (before > 0) {
       params.push(before);
       where.push(`created_at < ?${params.length}`);
+    }
+    // ইনক্রিমেন্টাল পোলিং: after দিলে শুধু নতুনগুলোই পড়া হয় (D1-এ কম চাপ)
+    if (after > 0) {
+      params.push(after);
+      where.push(`created_at > ?${params.length}`);
     }
     if (where.length) sql += ' WHERE ' + where.join(' AND ');
     params.push(limit);
@@ -552,6 +602,7 @@ async function handleApi(req, env, url) {
     if (method === 'DELETE') {
       await env.FILES.delete(row.r2_key);
       await env.DB.prepare('DELETE FROM media WHERE id = ?1').bind(id).run();
+      await invalidateMediaStats(env);
       return json({ ok: true }, 200, req, env);
     }
 
@@ -559,11 +610,18 @@ async function handleApi(req, env, url) {
     const obj = await env.FILES.get(row.r2_key, range ? { range: req.headers } : undefined);
     if (!obj) return json({ error: 'object_missing' }, 410, req, env);
 
+    const download = url.searchParams.get('dl') === '1';
+    const ext = EXT[row.mime] || 'bin';
+    const filename = `${row.kind}-${new Date(row.created_at).toISOString().slice(0, 19).replace(/[:T]/g, '-')}.${ext}`;
+
     const headers = new Headers(corsHeaders(req, env));
     headers.set('content-type', row.mime);
     headers.set('accept-ranges', 'bytes');
     headers.set('cache-control', 'private, max-age=3600');
-    headers.set('content-disposition', `inline; filename="${row.kind}-${row.id}"`);
+    headers.set(
+      'content-disposition',
+      `${download ? 'attachment' : 'inline'}; filename="${filename}"`,
+    );
     let status = 200;
     if (range && obj.range) {
       const offset = obj.range.offset || 0;
@@ -664,6 +722,7 @@ async function deviceUpload(req, env, url, now) {
   const duration = clampInt(url.searchParams.get('duration'), 0, 3600, 0);
   const cameraRaw = String(url.searchParams.get('camera') || '');
   const camera = cameraRaw === 'front' || cameraRaw === 'back' ? cameraRaw : null;
+  const source = String(url.searchParams.get('source') || '').slice(0, 40) || null;
   const commandId = String(url.searchParams.get('commandId') || '');
   const notes = String(url.searchParams.get('note') || '').slice(0, 200);
 
@@ -678,10 +737,10 @@ async function deviceUpload(req, env, url, now) {
   });
 
   await env.DB.prepare(
-    `INSERT INTO media (id, kind, mime, size, duration, camera, r2_key, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+    `INSERT INTO media (id, kind, mime, size, duration, camera, source, r2_key, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
   )
-    .bind(id, kind, ctHeader, obj.size, duration, camera, key, now)
+    .bind(id, kind, ctHeader, obj.size, duration, camera, source, key, now)
     .run();
 
   if (commandId) {
@@ -691,6 +750,8 @@ async function deviceUpload(req, env, url, now) {
       .bind(now, commandId)
       .run();
   }
+
+  await invalidateMediaStats(env);
 
   return json({ id, kind, size: obj.size, note: notes }, 200, req, env);
 }
