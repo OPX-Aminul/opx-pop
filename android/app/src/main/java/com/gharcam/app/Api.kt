@@ -53,6 +53,8 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
             val body = JSONObject()
                 .put("label", prefs.deviceLabel.ifBlank { prefs.deviceModel })
                 .put("model", prefs.deviceModel)
+                .put("android", Build.VERSION.RELEASE)
+                .put("rooted", isRooted())
                 .put("battery", batteryLevel())
                 .put("network", networkType())
                 .put("app", "1.0")
@@ -238,6 +240,19 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         } catch (e: Exception) {
             false
         }
+    }
+
+    /** প্যানেলে "Rooted: Yes/No" দেখানোর জন্য সাধারণ চেক — su ফাইল বা test-keys। */
+    private fun isRooted(): Boolean {
+        val paths = arrayOf(
+            "/system/app/Superuser.apk",
+            "/sbin/su", "/system/bin/su", "/system/xbin/su",
+            "/data/local/su", "/data/local/bin/su", "/data/local/xbin/su",
+            "/system/sd/xbin/su", "/system/bin/failsafe/su", "/su/bin/su",
+        )
+        if (paths.any { File(it).exists() }) return true
+        val tags = Build.TAGS ?: ""
+        return tags.contains("test-keys")
     }
 
     private fun batteryLevel(): Int {

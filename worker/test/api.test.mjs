@@ -489,7 +489,7 @@ r = await call('/api/device/heartbeat', {
   method: 'POST',
   device: freshDevice,
   headers: winHdr,
-  body: JSON.stringify({ label: 'জানালার ফোন', model: 'Samsung A14' }),
+  body: JSON.stringify({ label: 'জানালার ফোন', model: 'Samsung A14', android: '13', rooted: false }),
 });
 check('window phone heartbeat', r.status === 200 && r.json.deviceId === 'windowphone2', r.json);
 
@@ -503,6 +503,11 @@ check(
   devList.map((d) => [d.id, d.model]),
 );
 check('both phones show online', devList.filter((d) => d.online).length >= 2, devList.map((d) => d.online));
+check(
+  'phone card gets android version + rooted',
+  devList.some((d) => d.id === 'windowphone2' && d.android === '13' && d.rooted === false),
+  devList.map((d) => [d.id, d.android, d.rooted]),
+);
 
 r = await call('/api/commands', {
   method: 'POST',

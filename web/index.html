@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#0d1117">
+<meta name="theme-color" content="#070c13">
 <title>ঘর ক্যামেরা — অ্যাডমিন প্যানেল</title>
 <link rel="stylesheet" href="./style.css">
 </head>
@@ -22,76 +22,85 @@
   </header>
 
   <div class="page">
-    <section class="card">
-      <div class="card-head">
-        <h2>আপনার ফোনগুলো</h2>
-        <span id="dev-count" class="muted small"></span>
-      </div>
-      <p class="muted small">
-        যে ফোন এখন অনলাইনে আছে সেটায় সবুজ দাগ দেখাবে। যেকোনো ফোনে চাপ দিলে তার ক্যামেরা,
-        গ্যালারি, মাইক আর নোটিফিকেশন খুলবে।
-      </p>
+    <div class="list-head">
+      <h2>ফোনগুলো</h2>
+      <span id="dev-count" class="muted small"></span>
+    </div>
 
-      <div id="device-list" class="device-list"></div>
-      <div id="device-empty" class="empty hidden">
-        এখনো কোনো ফোন সংযুক্ত হয়নি। ফোনে APK ইনস্টল করে অ্যাপ খুলুন — নিজে থেকেই এখানে চলে আসবে।
-      </div>
-    </section>
+    <div id="device-list" class="device-list"></div>
+    <div id="device-empty" class="empty hidden">
+      এখনো কোনো ফোন সংযুক্ত হয়নি। ফোনে APK ইনস্টল করে অ্যাপ খুলুন — নিজে থেকেই এখানে চলে আসবে।
+    </div>
 
-    <section class="card">
-      <div class="card-head"><h2>সেটিংস</h2></div>
-      <div class="kv">
-        <div class="kv-row"><span>সার্ভার</span><code id="set-server">—</code></div>
-        <div class="kv-row"><span>স্টোরেজ</span><code id="set-bytes">—</code></div>
-      </div>
-      <p class="muted small">
-        নতুন ফোন যোগ করতে ওই ফোনে একই APK ইনস্টল করে পারমিশন দিলেই হবে — আলাদা কিছু সেট করতে হয় না।
-      </p>
-    </section>
+    <p class="foot-note muted small">
+      সবুজ লেখা = ফোনটা এখন অনলাইনে আছে। কার্ডে চাপ দিলে সেই ফোনের ভেতরে ঢুকে যাবেন।
+    </p>
 
-    <footer class="foot muted small">GhorCam · Cloudflare Workers + D1 + R2</footer>
+    <p class="foot-note muted small">
+      সার্ভার <code id="set-server">—</code> · স্টোরেজ <span id="set-bytes">—</span>
+    </p>
   </div>
 </main>
 
 <!-- ─────────────────────── ফোনের ভেতর: অ্যাপের মতো স্ক্রিন ─────────────────────── -->
 <main id="view-device" class="hidden">
   <header class="topbar">
-    <div class="topbar-left">
-      <button id="btn-back" class="btn ghost small">← পিছনে</button>
-      <div class="dev-title">
-        <strong id="dev-name">ফোন</strong>
-        <span id="dev-model" class="muted small"></span>
-      </div>
+    <button id="btn-back" class="back-btn" aria-label="পিছনে">←</button>
+    <div class="topbar-title">
+      <strong id="dev-name">ফোন</strong>
+      <span id="dev-model" class="muted small"></span>
     </div>
-    <div class="topbar-right">
-      <span id="dev-chip" class="chip">—</span>
-    </div>
+    <span id="dev-chip" class="chip">—</span>
   </header>
 
   <div class="page">
 
-    <section class="app-icons">
-      <button class="app-icon" data-screen="camera">
-        <span class="ai-ico">📷</span>
-        <span class="ai-label">ক্যামেরা</span>
-      </button>
-      <button class="app-icon" data-screen="gallery">
-        <span class="ai-ico">🖼️</span>
-        <span class="ai-label">গ্যালারি</span>
-      </button>
-      <button class="app-icon" data-screen="mic">
-        <span class="ai-ico">🎙️</span>
-        <span class="ai-label">মাইক</span>
-      </button>
-      <button class="app-icon" data-screen="notif">
-        <span class="ai-ico">🔔</span>
-        <span class="ai-label">নোটিফিকেশন</span>
-      </button>
+    <!-- লঞ্চার: অ্যাপ আইকনের গ্রিড -->
+    <section id="device-launcher" class="launcher">
+      <div class="launcher-grid">
+        <button class="app-icon" data-screen="camera">
+          <span class="ai-ico">📷</span>
+          <span class="ai-label">ক্যামেরা</span>
+        </button>
+        <button class="app-icon" data-screen="gallery">
+          <span class="ai-ico">🖼️</span>
+          <span class="ai-label">গ্যালারি</span>
+        </button>
+        <button class="app-icon" data-screen="mic">
+          <span class="ai-ico">🎙️</span>
+          <span class="ai-label">মাইক</span>
+        </button>
+        <button class="app-icon" data-screen="notif">
+          <span class="ai-ico">🔔</span>
+          <span class="ai-label">নোটিফিকেশন</span>
+        </button>
+      </div>
+
+      <button id="btn-more" class="more-btn">আরও ফিচার দেখুন</button>
+
+      <div id="more-list" class="more-list hidden">
+        <p class="muted small">এগুলো আস্তে আস্তে যোগ হবে — এখনো চালু হয়নি।</p>
+        <div class="more-grid">
+          <span class="more-item">📁 ফাইল</span>
+          <span class="more-item">📞 কল লগ</span>
+          <span class="more-item">💬 এসএমএস</span>
+          <span class="more-item">📇 কন্টাক্ট</span>
+          <span class="more-item">📱 অ্যাপ লিস্ট</span>
+          <span class="more-item">🖥️ স্ক্রিন</span>
+          <span class="more-item">📋 ক্লিপবোর্ড</span>
+          <span class="more-item">📳 ভাইব্রেট</span>
+          <span class="more-item">🗣️ কথা বলা</span>
+          <span class="more-item">🖼️ ওয়ালপেপার</span>
+          <span class="more-item">📍 লোকেশন</span>
+          <span class="more-item">🔊 ভলিউম</span>
+        </div>
+      </div>
     </section>
 
     <!-- ক্যামেরা -->
-    <section id="screen-camera" class="card screen">
-      <div class="card-head">
+    <section id="screen-camera" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
         <h2>ক্যামেরা</h2>
         <span id="cmd-status" class="muted small"></span>
       </div>
@@ -125,7 +134,8 @@
 
     <!-- গ্যালারি -->
     <section id="screen-gallery" class="card screen hidden">
-      <div class="card-head">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
         <h2>গ্যালারি</h2>
         <span id="gal-count" class="muted small"></span>
       </div>
@@ -136,12 +146,13 @@
       </div>
       <div id="gal-grid" class="gal-grid"></div>
       <div id="gal-empty" class="empty hidden">এই ফোনের গ্যালারি এখনো সিঙ্ক হয়নি।</div>
-      <button id="btn-more" class="btn ghost wide hidden">আরও দেখুন</button>
+      <button id="btn-load-more" class="btn ghost wide hidden">আরও দেখুন</button>
     </section>
 
     <!-- মাইক -->
     <section id="screen-mic" class="card screen hidden">
-      <div class="card-head">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
         <h2>মাইক</h2>
         <span id="mic-status" class="muted small"></span>
       </div>
@@ -170,7 +181,8 @@
 
     <!-- নোটিফিকেশন -->
     <section id="screen-notif" class="card screen hidden">
-      <div class="card-head">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
         <h2>নোটিফিকেশন <span class="live-dot" title="লাইভ আপডেট"></span></h2>
         <span id="notif-count" class="muted small"></span>
       </div>
@@ -183,7 +195,6 @@
       <div id="notif-empty" class="empty hidden">শেষ ৫ দিনে কোনো নোটিফিকেশন নেই।</div>
     </section>
 
-    <footer class="foot muted small">GhorCam · Cloudflare Workers + D1 + R2</footer>
   </div>
 </main>
 

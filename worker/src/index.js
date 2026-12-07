@@ -454,6 +454,8 @@ async function handleApi(req, env, url) {
         network: String(body.network || '').slice(0, 40),
         app: String(body.app || '').slice(0, 40),
         model,
+        android: String(body.android || '').slice(0, 20),
+        rooted: body.rooted === true,
       });
       await env.DB.prepare(
         `INSERT INTO devices (id, label, info, last_seen) VALUES (?1, ?2, ?3, ?4)
@@ -566,6 +568,8 @@ async function handleApi(req, env, url) {
         id: r.id,
         label: r.label || 'আমার ফোন',
         model: (info && info.model) || '',
+        android: (info && info.android) || '',
+        rooted: !!(info && info.rooted),
         info,
         lastSeen: r.last_seen,
         online: now - r.last_seen < 120000,

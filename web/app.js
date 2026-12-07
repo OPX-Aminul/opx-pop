@@ -9,7 +9,7 @@
     server: '',
     devices: [],
     device: null,
-    screen: 'camera',
+    screen: 'launcher',
     kind: 'all',
     items: [],
     camItems: [],
@@ -166,19 +166,26 @@
 
     list.innerHTML = state.devices
       .map((d) => {
-        const c = d.counts || {};
-        return `<button class="device-card${d.online ? ' on' : ''}" data-id="${esc(d.id)}">
-          <span class="dev-dot${d.online ? ' on' : ''}"></span>
-          <span class="dev-main">
-            <span class="dev-label">${esc(d.label || 'আমার ফোন')}</span>
-            <span class="dev-sub">${esc(deviceSubtitle(d) || 'ফোন')}</span>
-            <span class="dev-sub">ছবি ${c.photo || 0} · ভিডিও ${c.video || 0} · অডিও ${c.audio || 0} · নোটিফিকেশন ${d.notifications || 0}</span>
-          </span>
-          <span class="dev-state">
-            <span class="chip${d.online ? ' on' : ''}">${d.online ? 'অনলাইন' : 'অফলাইন'}</span>
-            <span class="muted small">${esc(fmtAgo(d.lastSeen))}</span>
-          </span>
-        </button>`;
+        const info = d.info || {};
+        const android = d.android ? `Android ${esc(d.android)}` : 'Android —';
+        const rooted = d.rooted ? 'Yes' : 'No';
+        const batt = typeof info.battery === 'number' && info.battery >= 0 ? `Battery: ${info.battery}%` : 'Battery: —';
+        return `<div class="device-card" data-id="${esc(d.id)}">
+          <div class="dc-row">
+            <span class="dc-name">${esc(d.label || 'আমার ফোন')}</span>
+            <span class="dc-val">${android}</span>
+          </div>
+          <div class="dc-row">
+            <span class="dc-val">Rooted: ${rooted}</span>
+            <span class="dc-val">${esc(batt)}</span>
+          </div>
+          <div class="dc-state">
+            <span class="dc-dot${d.online ? ' on' : ''}"></span>
+            <span>${d.online ? 'অনলাইন' : 'অফলাইন'} · ${esc(fmtAgo(d.lastSeen))}</span>
+            <span class="dc-model">${esc(d.model || '')}</span>
+          </div>
+          <button class="dc-open" data-id="${esc(d.id)}">Open</button>
+        </div>`;
       })
       .join('');
   }
@@ -205,23 +212,43 @@
     $('view-home').classList.add('hidden');
     $('view-device').classList.remove('hidden');
     paintDeviceHeader();
-    switchScreen('camera');
+    showLauncher();
     startPolling();
   }
 
   function paintDeviceHeader() {
     const d = state.device;
     if (!d) return;
+    const info = d.info || {};
     $('dev-name').textContent = d.label || 'আমার ফোন';
-    $('dev-model').textContent = d.model || '';
+    const bits = [];
+    if (d.model) bits.push(d.model);
+    if (d.android) bits.push('Android ' + d.android);
+    if (typeof info.battery === 'number' && info.battery >= 0) bits.push(info.battery + '%');
+    $('dev-model').textContent = bits.join(' · ');
     const chip = $('dev-chip');
     chip.textContent = d.online ? `অনলাইন · ${fmtAgo(d.lastSeen)}` : `অফলাইন · ${fmtAgo(d.lastSeen)}`;
     chip.classList.toggle('on', !!d.online);
   }
 
+  /** ফোনের ভেতরের লঞ্চার — অ্যাপ আইকনের গ্রিড। */
+  function showLauncher() {
+    state.screen = 'launcher';
+    $('device-launcher').classList.remove('hidden');
+    document.querySelectorAll('.screen').forEach((s) => s.classList.add('hidden'));
+  }
+
+  function goBack() {
+    if (state.screen && state.screen !== 'launcher') {
+      showLauncher();
+      return;
+    }
+    showHome();
+  }
+
   function switchScreen(name) {
     state.screen = name;
-    document.querySelectorAll('.app-icon').forEach((b) => b.classList.toggle('active', b.dataset.screen === name));
+    $('device-launcher').classList.add('hidden');
     document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('hidden', s.id !== 'screen-' + name));
 
     if (name === 'camera') loadCamRecent();
@@ -344,7 +371,7 @@
 
   function renderGallery() {
     $('gal-empty').classList.toggle('hidden', state.items.length > 0);
-    $('btn-more').classList.toggle('hidden', !state.nextBefore);
+    $('btn-load-more').classList.toggle('hidden', !state.nextBefore);
     $('gal-count').textContent = state.items.length ? `${state.items.length} টি` : '';
     $('gal-grid').innerHTML = state.items.map(cellHtml).join('');
   }
@@ -616,11 +643,17 @@
   let notifSearchTimer = null;
 
   function wire() {
-    $('btn-back').addEventListener('click', showHome);
+    $('btn-back').addEventListener('click', goBack);
+    document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', showLauncher));
 
     $('device-list').addEventListener('click', (e) => {
       const card = e.target.closest('.device-card');
       if (card) openDevice(card.dataset.id);
+    });
+
+    $('btn-more').addEventListener('click', () => {
+      $('more-list').classList.toggle('hidden');
+      $('btn-more').textContent = $('more-list').classList.contains('hidden') ? 'আরও ফিচার দেখুন' : 'লুকান';
     });
 
     document.querySelectorAll('.app-icon').forEach((b) =>
@@ -667,7 +700,7 @@
       loadGallery(true, true).catch((err) => toast(err.message));
     });
 
-    $('btn-more').addEventListener('click', () =>
+    $('btn-load-more').addEventListener('click', () =>
       loadGallery(false).catch((err) => toast(err.message)),
     );
 
