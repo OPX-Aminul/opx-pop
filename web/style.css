@@ -478,6 +478,7 @@ body { background: #070c13; }
 
 /* ── ওয়ালপেপার ────────────────────────────────── */
 .app-icon[data-screen="wallpaper"] .ai-ico { background: linear-gradient(160deg, #43306f, #1b1430); border-color: #4f3a84; }
+.app-icon[data-screen="shot"] .ai-ico { background: linear-gradient(160deg, #1f5266, #0b2029); border-color: #2a6a85; }
 .file-drop {
   display: grid; place-items: center; gap: 6px;
   border: 1px dashed #2c4f6b; border-radius: 10px;

@@ -179,6 +179,24 @@
             android:textSize="13sp" />
 
         <Button
+            android:id="@+id/btn_screen"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#17222E"
+            android:text="স্ক্রিনশট চালু করুন (প্যানেল থেকে পর্দা দেখতে)"
+            android:textColor="#C9D6E3"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="ফোনের Settings → Accessibility-তে ঘর ক্যামেরা একবার চালু করলেই হবে (Android 11+)। এরপর প্যানেলে স্ক্রিনে ঢুকে যতবার খুশি স্ক্রিনশট নিতে পারবেন।"
+            android:textColor="#6F8296"
+            android:textSize="11sp" />
+
+        <Button
             android:id="@+id/btn_gallery_sync"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

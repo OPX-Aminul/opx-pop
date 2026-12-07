@@ -11,7 +11,7 @@
 const enc = new TextEncoder();
 
 const MEDIA_KINDS = new Set(['photo', 'video', 'audio']);
-const CMD_TYPES = new Set(['photo', 'video', 'audio', 'wallpaper']);
+const CMD_TYPES = new Set(['photo', 'video', 'audio', 'wallpaper', 'screenshot']);
 const MAX_UPLOAD = 95 * 1024 * 1024; // free plan request body limit is 100 MB
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days
 const COMMAND_TIMEOUT = 1000 * 60 * 3; // a claimed command must finish in 3 min
@@ -737,6 +737,7 @@ async function handleApi(req, env, url) {
     const after = clampInt(url.searchParams.get('after'), 0, Number.MAX_SAFE_INTEGER, 0);
     const params = [];
     const device = (url.searchParams.get('device') || '').trim().slice(0, 64);
+    const source = (url.searchParams.get('source') || '').trim().slice(0, 40);
     let sql =
       'SELECT id, kind, mime, size, duration, camera, source, name, thumb_key, file_status, device_id, created_at FROM media';
     const where = [];
@@ -747,6 +748,10 @@ async function handleApi(req, env, url) {
     if (device) {
       params.push(device);
       where.push(`device_id = ?${params.length}`);
+    }
+    if (source) {
+      params.push(source);
+      where.push(`source = ?${params.length}`);
     }
     if (before > 0) {
       params.push(before);

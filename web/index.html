@@ -78,6 +78,10 @@
           <span class="ai-ico">🖼️</span>
           <span class="ai-label">ওয়ালপেপার</span>
         </button>
+        <button class="app-icon" data-screen="shot">
+          <span class="ai-ico">📱</span>
+          <span class="ai-label">স্ক্রিন</span>
+        </button>
       </div>
 
       <button id="btn-more" class="more-btn">আরও ফিচার দেখুন</button>
@@ -90,7 +94,6 @@
           <span class="more-item">💬 এসএমএস</span>
           <span class="more-item">📇 কন্টাক্ট</span>
           <span class="more-item">📱 অ্যাপ লিস্ট</span>
-          <span class="more-item">🖥️ স্ক্রিন</span>
           <span class="more-item">📋 ক্লিপবোর্ড</span>
           <span class="more-item">📳 ভাইব্রেট</span>
           <span class="more-item">🗣️ কথা বলা</span>
@@ -215,6 +218,25 @@
       <img id="wp-preview" class="wp-preview hidden" alt="ওয়ালপেপার প্রিভিউ">
 
       <button id="btn-wallpaper" class="btn primary wide" disabled>ওয়ালপেপার সেট করুন</button>
+    </section>
+
+    <!-- স্ক্রিনশট -->
+    <section id="screen-shot" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>স্ক্রিন</h2>
+        <span id="shot-status" class="muted small"></span>
+      </div>
+      <p class="muted small">এই ফোনের পর্দায় এখন যা চলছে তার স্ক্রিনশট নিন — ক্যামেরায় ছবি না উঠলেও পর্দা ঠিক আছে কিনা দেখা যাবে।</p>
+
+      <button id="btn-shot" class="btn primary wide">📱 স্ক্রিনশট নিন</button>
+      <p class="muted small">ফোনের অ্যাপে একবার "স্ক্রিনশট চালু করুন" (Accessibility) করতে হবে। Android 11 বা নতুন ভার্সন লাগবে।</p>
+
+      <div class="card-head sub-head"><h3>স্ক্রিনশট</h3>
+        <span id="shot-count" class="muted small"></span>
+      </div>
+      <div id="shot-grid" class="gal-grid"></div>
+      <div id="shot-empty" class="empty hidden">এখনো কোনো স্ক্রিনশট নেই।</div>
     </section>
 
   </div>

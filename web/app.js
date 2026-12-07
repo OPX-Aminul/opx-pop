@@ -14,6 +14,7 @@
     items: [],
     camItems: [],
     micItems: [],
+    shots: [],
     nextBefore: null,
     newestTs: 0,
     freshIds: null,
@@ -200,6 +201,7 @@
     state.items = [];
     state.camItems = [];
     state.micItems = [];
+    state.shots = [];
     state.nextBefore = null;
     state.newestTs = 0;
     state.freshIds = null;
@@ -257,6 +259,28 @@
     if (name === 'gallery') loadGallery(true, true);
     if (name === 'mic') loadMic();
     if (name === 'notif') loadNotifications(true);
+    if (name === 'shot') loadShots();
+  }
+
+  /* ───────────────────────────── স্ক্রিনশট ───────────────────────────── */
+
+  async function loadShots() {
+    if (!state.device) return;
+    const qs = new URLSearchParams({
+      limit: '24',
+      kind: 'photo',
+      source: 'screenshot',
+      device: state.device.id,
+    });
+    const data = await api('/api/media?' + qs.toString());
+    state.shots = data.items || [];
+    renderShots();
+  }
+
+  function renderShots() {
+    $('shot-empty').classList.toggle('hidden', state.shots.length > 0);
+    $('shot-count').textContent = state.shots.length ? `${state.shots.length} টি` : '';
+    $('shot-grid').innerHTML = state.shots.map(cellHtml).join('');
   }
 
   /* ─────────────────────────────── গ্যালারি ─────────────────────────────── */
@@ -457,6 +481,7 @@
       state.items.find((i) => i.id === id) ||
       state.camItems.find((i) => i.id === id) ||
       state.micItems.find((i) => i.id === id) ||
+      state.shots.find((i) => i.id === id) ||
       null
     );
   }
@@ -570,6 +595,7 @@
             if (state.screen === 'camera') await loadCamRecent();
             if (state.screen === 'gallery') await loadGallery(true, true);
             if (state.screen === 'mic') await loadMic();
+            if (state.screen === 'shot') await loadShots();
             loadDevices(true).catch(() => {});
           }
         } else if (cmd.status === 'failed' || cmd.status === 'cancelled') {
@@ -717,6 +743,7 @@
     $('btn-audio').addEventListener('click', () =>
       sendCommand('audio', 'back', Number($('in-audio-dur').value), $('mic-status')),
     );
+    $('btn-shot').addEventListener('click', () => sendCommand('screenshot', 'back', 0, $('shot-status')));
 
     const onGridClick = (e) => {
       const dl = e.target.closest('[data-dl]');
@@ -736,6 +763,7 @@
     $('gal-grid').addEventListener('click', onGridClick);
     $('cam-grid').addEventListener('click', onGridClick);
     $('mic-list').addEventListener('click', onGridClick);
+    $('shot-grid').addEventListener('click', onGridClick);
 
     $('gal-tabs').addEventListener('click', (e) => {
       const t = e.target.closest('.tab');

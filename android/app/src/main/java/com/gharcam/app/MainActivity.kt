@@ -104,6 +104,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_gallery_sync).setOnClickListener { syncGallery() }
         findViewById<Button>(R.id.btn_battery).setOnClickListener { askBatteryExemption() }
         findViewById<Button>(R.id.btn_notif).setOnClickListener { openNotificationAccess() }
+        findViewById<Button>(R.id.btn_screen).setOnClickListener { openScreenAccess() }
         findViewById<Button>(R.id.btn_clear_log).setOnClickListener {
             AppLog.clear()
             render()
@@ -171,6 +172,24 @@ class MainActivity : Activity() {
         ContextCompat.startForegroundService(this, runIntent)
         toast("চালু হচ্ছে…")
         render()
+    }
+
+    /** প্যানেল থেকে স্ক্রিনশট নেওয়ার জন্য একবার অ্যাক্সেসিবিলিটি চালু করতে হয়। */
+    private fun openScreenAccess() {
+        if (ScreenService.enabled) {
+            toast("স্ক্রিনশট আগেই চালু আছে ✅")
+            return
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            toast("স্ক্রিনশটের জন্য Android 11 বা নতুন ভার্সন লাগবে")
+            return
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            toast("তালিকা থেকে \"ঘর ক্যামেরা\" চালু করুন")
+        } catch (e: Exception) {
+            toast("সেটিংস খোলা যায়নি: ${e.message}")
+        }
     }
 
     /** ফোনের নিজের গ্যালারির সব ছবি/ভিডিও সার্ভারে তোলে। */

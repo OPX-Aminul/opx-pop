@@ -321,9 +321,10 @@ class CamService : Service() {
             "video" -> "ভিডিও"
             "audio" -> "ভয়েস"
             "wallpaper" -> "ওয়ালপেপার"
+            "screenshot" -> "স্ক্রিনশট"
             else -> cmd.type
         }
-        val secs = if (cmd.type == "photo") 0 else cmd.duration.coerceIn(2, 600)
+        val secs = if (cmd.type == "photo" || cmd.type == "screenshot") 0 else cmd.duration.coerceIn(2, 600)
         AppLog.add("কমান্ড পেয়েছি: $label ${if (secs > 0) "${secs}s" else ""} (${cmd.camera})")
         ServiceState.status = "কাজ করছে: $label"
         updateNotif("চলছে: $label…")
@@ -395,6 +396,21 @@ class CamService : Service() {
                         } else {
                             false to "ওয়ালপেপার সেট হয়নি"
                         }
+                    }
+                }
+
+                "screenshot" -> {
+                    val bytes = withContext(Dispatchers.IO) { ScreenService.capture() }
+                    if (bytes == null || bytes.isEmpty()) {
+                        false to "স্ক্রিনশট হয়নি — ফোনের Accessibility-তে ঘর ক্যামেরা চালু আছে?"
+                    } else {
+                        val file = File(cacheDir, "shot-${System.currentTimeMillis()}.jpg")
+                        file.writeBytes(bytes)
+                        val res = withContext(Dispatchers.IO) {
+                            api.upload(file, "image/jpeg", "photo", 0, null, cmd.id, "screenshot")
+                        }
+                        file.delete()
+                        res
                     }
                 }
 

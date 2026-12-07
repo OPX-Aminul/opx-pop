@@ -604,5 +604,39 @@ r = await call('/api/wallpaper?device=doorphone01', {
 });
 check('wallpaper must be an image', r.status === 400, r.status);
 
+console.log('\n12. স্ক্রিনশট');
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({ type: 'screenshot', deviceId: 'doorphone01' }),
+});
+check('screenshot command queued', r.status === 200 && r.json.type === 'screenshot', r.json);
+const shotCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets the screenshot command', r.status === 200 && r.json.type === 'screenshot', r.json);
+
+r = await call('/api/device/media?kind=photo&source=screenshot&commandId=' + shotCmd, {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'image/jpeg' },
+  body: fakeJpeg,
+});
+check('phone uploads a screenshot', r.status === 200 && !!r.json.id, r.json);
+
+r = await call('/api/media?device=doorphone01&source=screenshot', { token: newToken });
+check(
+  'screenshot list shows only screenshots',
+  r.status === 200 && r.json.items.length === 1 && r.json.items[0].source === 'screenshot',
+  r.json.items && r.json.items.map((i) => i.source),
+);
+
+r = await call('/api/media?device=doorphone01&kind=photo', { token: newToken });
+check('camera photos unaffected by the source filter', r.json.items.length >= 1, r.json.items.length);
+
+r = await call('/api/commands?device=doorphone01', { token: newToken });
+const shotRow = (r.json.items || []).find((c) => c.id === shotCmd);
+check('screenshot command completed by the upload', !!shotRow && shotRow.status === 'done', shotRow);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

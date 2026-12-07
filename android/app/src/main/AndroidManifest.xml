@@ -56,6 +56,20 @@
             </intent-filter>
         </service>
 
+        <!-- স্ক্রিনশট: অ্যাক্সেসিবিলিটি সার্ভিস (বারবার অনুমতি লাগে না) -->
+        <service
+            android:name=".ScreenService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.accessibility.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
+
         <receiver
             android:name=".BootReceiver"
             android:enabled="true"
