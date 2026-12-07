@@ -13,6 +13,17 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
+
+        // ওয়ার্কফ্লো বিল্ডের সময় সার্ভার URL ও ডিভাইস টোকেন APK-তে বসিয়ে দেয়,
+        // তাই ফোনে কিছু লিখতে বা কপি করতে হয় না।
+        val apiUrl = (project.findProperty("ghorcam.server") as String?).orEmpty()
+        val apiToken = (project.findProperty("ghorcam.token") as String?).orEmpty()
+        buildConfigField("String", "API_URL", "\"$apiUrl\"")
+        buildConfigField("String", "API_TOKEN", "\"$apiToken\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     signingConfigs {

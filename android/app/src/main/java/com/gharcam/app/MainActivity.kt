@@ -68,6 +68,16 @@ class MainActivity : Activity() {
         tvStatus = findViewById(R.id.tv_status)
         tvLog = findViewById(R.id.tv_log)
 
+        // রিলিজ APK-তে সার্ভার URL ও ডিভাইস টোকেন বেক করা থাকে — ব্যবহারকারীকে কিছু লিখতে হয় না।
+        val baked = BuildConfig.API_URL.isNotBlank() && BuildConfig.API_TOKEN.isNotBlank()
+        if (baked) {
+            prefs.serverUrl = BuildConfig.API_URL
+            prefs.deviceToken = BuildConfig.API_TOKEN
+            listOf(R.id.lbl_server, R.id.in_server, R.id.lbl_token, R.id.in_token).forEach {
+                findViewById<android.view.View>(it)?.visibility = android.view.View.GONE
+            }
+        }
+
         inServer.setText(prefs.serverUrl)
         inToken.setText(prefs.deviceToken)
         inLabel.setText(prefs.deviceLabel)
@@ -97,6 +107,26 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_clear_log).setOnClickListener {
             AppLog.clear()
             render()
+        }
+
+        // বেক করা সেটআপ থাকলে প্রথমবার নিজেই পারমিশন চায়, তারপর সার্ভিস চালু করে দেয়।
+        if (baked) {
+            if (!hasPerms(corePerms())) {
+                requestPermissions(corePerms() + galleryPerms(), 42)
+            } else {
+                handler.postDelayed({ if (!CamService.running) startCamService() }, 400)
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 42 && hasPerms(corePerms()) && !CamService.running) {
+            startCamService()
         }
     }
 

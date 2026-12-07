@@ -453,5 +453,25 @@ r = await call('/api/media', { token: newToken });
 const kept = r.json.items.find((i) => i.id === thumbMediaId);
 check('gallery row + thumbnail kept after release', !!kept && kept.file_status === 'thumb' && !!kept.name, kept);
 
+console.log('\n9. open mode (প্যানেলে পাসওয়ার্ড নেই)');
+env.OPEN_ACCESS = '1';
+
+r = await call('/api/admin/overview');
+check('open mode: overview without token = 200', r.status === 200 && !!r.json.deviceToken, r.status);
+
+r = await call('/api/open/device-token', { method: 'POST' });
+check('open mode: device token endpoint works', r.status === 200 && !!r.json.deviceToken, r.json);
+
+r = await call('/api/media', {});
+check('open mode: media list without token = 200', r.status === 200, r.status);
+
+delete env.OPEN_ACCESS;
+
+r = await call('/api/admin/overview');
+check('open mode off: admin gate back to 401', r.status === 401, r.status);
+
+r = await call('/api/open/device-token', { method: 'POST' });
+check('open mode off: token endpoint hidden', r.status === 404, r.status);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

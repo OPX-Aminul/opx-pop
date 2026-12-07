@@ -10,8 +10,10 @@ binding = "ASSETS"
 
 [vars]
 # কমা দিয়ে একাধিক origin দেওয়া যায়, যেমন: "https://admin.example.pages.dev"
-# "*" মানে যেকোনো origin থেকে API কল করা যাবে (লগইন টোকেন ছাড়া কিছুই পাওয়া যায় না)।
+# "*" মানে যেকোনো origin থেকে API কল করা যাবে।
 ADMIN_ORIGINS = "*"
+# প্যানেল খোলা রাখা হয় — কোনো পাসওয়ার্ড/লগইন লাগে না।
+OPEN_ACCESS = "1"
 
 [[d1_databases]]
 binding = "DB"

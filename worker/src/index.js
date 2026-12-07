@@ -277,6 +277,8 @@ async function issueAdminToken(env) {
 }
 
 async function isAdmin(req, env, url) {
+  // খোলা মোড: প্যানেলে পাসওয়ার্ড ছাড়াই ঢোকা যায় (wrangler.toml-এ OPEN_ACCESS = "1")
+  if (env.OPEN_ACCESS === '1') return true;
   let raw = '';
   const auth = req.headers.get('authorization') || '';
   const m = /^Bearer\s+(.+)$/i.exec(auth);
@@ -376,6 +378,20 @@ async function handleApi(req, env, url) {
     await setSetting(env, 'device_token', deviceToken);
     const token = await issueAdminToken(env);
     return json({ token, deviceToken }, 200, req, env);
+  }
+
+  // খোলা মোডে প্যানেল/ওয়ার্কফ্লো ডিভাইস টোকেনটা সরাসরি নিতে পারে (প্রথমবার নিজেই বানায়)
+  if (p === '/api/open/device-token' && (method === 'GET' || method === 'POST')) {
+    if (env.OPEN_ACCESS !== '1') return json({ error: 'not_found' }, 404, req, env);
+    if (!(await getSetting(env, 'session_secret'))) {
+      await setSetting(env, 'session_secret', randHex(32));
+    }
+    let deviceToken = await getSetting(env, 'device_token');
+    if (!deviceToken) {
+      deviceToken = randHex(24);
+      await setSetting(env, 'device_token', deviceToken);
+    }
+    return json({ ok: true, deviceToken }, 200, req, env);
   }
 
   if (p === '/api/login' && method === 'POST') {

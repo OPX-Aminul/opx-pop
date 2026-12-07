@@ -9,9 +9,6 @@ on:
       cloudflare_api_token:
         description: "Cloudflare API Token (খালি রাখলে repo secret ব্যবহার হবে)"
         required: false
-      admin_password:
-        description: "অ্যাডমিন পাসওয়ার্ড (প্রথম সেটআপ + ডিভাইস টোকেন দেখাতে)"
-        required: false
       release_tag:
         description: "রিলিজ ট্যাগ — একই ট্যাগে প্রতিবার APK আপডেট হবে"
         required: false
@@ -23,6 +20,9 @@ permissions:
 concurrency:
   group: ghorcam-release
   cancel-in-progress: false
+
+env:
+  PAGES_PROJECT: ghorcam
 
 jobs:
   release:
@@ -120,43 +120,45 @@ jobs:
           echo "Worker URL: $url"
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
-      - name: 3) প্রথম সেটআপ + ডিভাইস টোকেন
-        id: bootstrap
+      - name: 3) ডিভাইস টোকেন নিশ্চিত (অ্যাপে বেক করার জন্য)
+        id: token
         env:
           WORKER_URL: ${{ steps.deploy.outputs.url }}
-          ADMIN_PASSWORD: ${{ inputs.admin_password }}
         run: |
           set -euo pipefail
-          if [ -z "${ADMIN_PASSWORD:-}" ]; then
-            echo "পাসওয়ার্ড দেওয়া হয়নি — প্যানেল খুলে নিজে সেট করুন"
-            exit 0
+          resp=$(curl -fsS -X POST "$WORKER_URL/api/open/device-token")
+          echo "$resp" | jq .
+          dev=$(echo "$resp" | jq -r '.deviceToken // empty')
+          if [ -z "$dev" ]; then
+            echo "::error::ডিভাইস টোকেন পাওয়া যায়নি"
+            exit 1
           fi
+          echo "::add-mask::$dev"
+          echo "token=$dev" >> "$GITHUB_OUTPUT"
 
-          curl -s "$WORKER_URL/api/health" > /tmp/health.json
-          echo "Health: $(cat /tmp/health.json)"
-          setup=$(jq -r '.setup' /tmp/health.json)
+      - name: 4) অ্যাডমিন প্যানেল Cloudflare Pages-এ (একই ঠিকানায় প্রতিবার আপডেট)
+        id: pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ steps.cf.outputs.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.cf.outputs.account }}
+          WORKER_URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          # প্যানেলটা Worker URL জানে, তাই পাসওয়ার্ড বা সেটআপ ছাড়াই সোজা কাজ করে
+          printf 'window.GHORCAM_API = "%s";\n' "$WORKER_URL" > web/config.js
 
-          if [ "$setup" = "false" ]; then
-            resp=$(curl -s -X POST "$WORKER_URL/api/setup" \
-              -H 'content-type: application/json' \
-              -d "$(jq -nc --arg p "$ADMIN_PASSWORD" '{password:$p}')")
-            echo "প্রথম সেটআপ সম্পন্ন"
-          else
-            resp=$(curl -s -X POST "$WORKER_URL/api/login" \
-              -H 'content-type: application/json' \
-              -d "$(jq -nc --arg p "$ADMIN_PASSWORD" '{password:$p}')")
-            echo "অ্যাডমিন লগইন সফল"
-          fi
+          npx --yes wrangler@3 pages project create "$PAGES_PROJECT" \
+            --production-branch main >/dev/null 2>&1 || echo "Pages প্রজেক্ট আগেই আছে"
 
-          token=$(echo "$resp" | jq -r '.deviceToken // empty')
-          if [ -z "$token" ]; then
-            echo "::warning::ডিভাইস টোকেন পাওয়া যায়নি (পাসওয়ার্ড ভুল?)"
-            exit 0
-          fi
-          echo "::add-mask::$token"
-          echo "token=$token" >> "$GITHUB_OUTPUT"
+          npx --yes wrangler@3 pages deploy web \
+            --project-name "$PAGES_PROJECT" \
+            --branch main \
+            --commit-dirty=true 2>&1 | tee /tmp/pages.log
 
-      - name: 4) JDK 17 + Android SDK
+          echo "প্যানেল: https://$PAGES_PROJECT.pages.dev"
+          echo "url=https://$PAGES_PROJECT.pages.dev" >> "$GITHUB_OUTPUT"
+
+      - name: 5) JDK 17 + Android SDK
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -166,39 +168,43 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v3
 
-      - name: 5) APK বিল্ড
+      - name: 6) APK বিল্ড (সার্ভার URL + টোকেন ভেতরে বসানো)
         working-directory: android
+        env:
+          WORKER_URL: ${{ steps.deploy.outputs.url }}
+          DEVICE_TOKEN: ${{ steps.token.outputs.token }}
         run: |
           set -euo pipefail
           chmod +x gradlew
-          ./gradlew :app:assembleRelease --no-daemon --console=plain
+          ./gradlew :app:assembleRelease --no-daemon --console=plain \
+            -Pghorcam.server="$WORKER_URL" \
+            -Pghorcam.token="$DEVICE_TOKEN"
           cp app/build/outputs/apk/release/app-release.apk ../GhorCam.apk
           ls -lh ../GhorCam.apk
 
-      - name: 6) একই রিলিজে APK আপডেট
+      - name: 7) একই রিলিজে APK আপডেট
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release_tag }}
           name: "ঘর ক্যামেরা APK"
           body: |
-            **Worker / অ্যাডমিন প্যানেল:** ${{ steps.deploy.outputs.url }}
+            **অ্যাডমিন প্যানেল:** https://ghorcam.pages.dev
+            (প্রতিবার এই ওয়ার্কফ্লো চালালে একই ঠিকানায় নতুন ভার্সন বসে যায়)
 
             ### ইনস্টল
-            1. `GhorCam.apk` ডাউনলোড করে ফোনে ইনস্টল করুন (Unknown sources অনুমতি লাগবে)।
-            2. অ্যাপে **সার্ভার URL** = উপরের লিংক, **ডিভাইস টোকেন** = প্যানেলের সেটিংস থেকে।
-            3. পারমিশন দিন → ব্যাটারি সেভিং বন্ধ → **চালু করুন**।
-
-            প্রতিবার এই ওয়ার্কফ্লো চালালে একই রিলিজে নতুন APK বসে যাবে।
+            1. নিচের `GhorCam.apk` ডাউনলোড করে ফোনে ইনস্টল করুন (Unknown sources অনুমতি লাগবে)।
+            2. অ্যাপ খুললে পারমিশনগুলো দিন — সার্ভার URL বা টোকেন কিছু লিখতে হবে না, সব APK-তে বসানো আছে।
+            3. ব্যাটারি সেভিং বন্ধ আর নোটিফিকেশন অ্যাক্সেস দিন — ব্যস।
           files: GhorCam.apk
           overwrite_files: true
           make_latest: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 7) সারসংক্ষেপ
+      - name: 8) সারসংক্ষেপ
         env:
           WORKER_URL: ${{ steps.deploy.outputs.url }}
-          DEVICE_TOKEN: ${{ steps.bootstrap.outputs.token }}
+          PANEL_URL: ${{ steps.pages.outputs.url }}
           REL_TAG: ${{ inputs.release_tag }}
         run: |
           {
@@ -206,14 +212,9 @@ jobs:
             echo ""
             echo "| | |"
             echo "|---|---|"
-            echo "| Worker / প্যানেল | $WORKER_URL |"
+            echo "| অ্যাডমিন প্যানেল | $PANEL_URL |"
+            echo "| Worker API | $WORKER_URL |"
             echo "| রিলিজ | \`$REL_TAG\` (Releases ট্যাব) |"
             echo ""
-            if [ -n "${DEVICE_TOKEN:-}" ]; then
-              echo "**ডিভাইস টোকেন:** \`$DEVICE_TOKEN\`"
-              echo ""
-              echo "অ্যাপে সার্ভার URL \`$WORKER_URL\` আর উপরের টোকেন বসান।"
-            else
-              echo "প্যানেল খুলে অ্যাডমিন পাসওয়ার্ড সেট করুন; সেটিংস থেকে ডিভাইস টোকেন পাবেন।"
-            fi
+            echo "প্যানেলে পাসওয়ার্ড লাগে না। ফোনে শুধু APK ইনস্টল করে পারমিশন দিন।"
           } >> "$GITHUB_STEP_SUMMARY"

@@ -9,39 +9,6 @@
 </head>
 <body>
 
-<!-- ─────────────────────────────── লগইন / সেটআপ ─────────────────────────────── -->
-<section id="view-auth" class="auth-wrap hidden">
-  <div class="auth-card">
-    <div class="brand">
-      <div class="brand-logo">◉</div>
-      <div>
-        <h1>ঘর ক্যামেরা</h1>
-        <p class="muted small">রিমোট ক্যামেরা ও গ্যালারি কন্ট্রোল</p>
-      </div>
-    </div>
-
-    <p id="auth-hint" class="muted">অ্যাডমিন পাসওয়ার্ড দিয়ে লগইন করুন।</p>
-
-    <label class="field">
-      <span>সার্ভার URL (Worker)</span>
-      <input id="in-server" type="url" inputmode="url" placeholder="https://gharcam-api.your-name.workers.dev" autocomplete="url">
-    </label>
-
-    <label class="field">
-      <span id="pw-label">পাসওয়ার্ড</span>
-      <input id="in-password" type="password" autocomplete="current-password" placeholder="••••••••">
-    </label>
-
-    <label id="pw2-wrap" class="field hidden">
-      <span>পাসওয়ার্ড আবার লিখুন</span>
-      <input id="in-password2" type="password" autocomplete="new-password" placeholder="••••••••">
-    </label>
-
-    <button id="btn-auth" class="btn primary wide">লগইন</button>
-    <p id="auth-error" class="error hidden"></p>
-  </div>
-</section>
-
 <!-- ─────────────────────────────────── মূল প্যানেল ─────────────────────────────────── -->
 <main id="view-main" class="hidden">
   <header class="topbar">
@@ -51,7 +18,6 @@
     </div>
     <div class="topbar-right">
       <span id="dev-chip" class="chip">ফোন: অফলাইন</span>
-      <button id="btn-logout" class="btn ghost small">লগআউট</button>
     </div>
   </header>
 
@@ -148,47 +114,12 @@
       <div class="kv">
         <div class="kv-row"><span>সার্ভার</span><code id="set-server">—</code></div>
         <div class="kv-row"><span>স্টোরেজ</span><code id="set-bytes">—</code></div>
+        <div class="kv-row"><span>ফোনের টোকেন</span><code id="set-token-value">—</code></div>
       </div>
 
-      <h3 class="sub">ফোনের অ্যাপ সেটআপ</h3>
       <p class="muted small">
-        সেকেন্ডারি ফোনে ইনস্টল করা অ্যাপে নিচের দুটি মান বসান।
+        ফোনের অ্যাপে কিছু বসাতে হবে না — GitHub Releases থেকে APK ইনস্টল করে পারমিশনগুলো দিলেই কাজ শুরু।
       </p>
-      <label class="field">
-        <span>সার্ভার URL</span>
-        <div class="copyline">
-          <input id="set-server-input" type="text" readonly>
-          <button class="btn ghost small" data-copy="set-server-input">কপি</button>
-        </div>
-      </label>
-      <label class="field">
-        <span>ডিভাইস টোকেন</span>
-        <div class="copyline">
-          <input id="set-token-input" type="text" readonly>
-          <button class="btn ghost small" data-copy="set-token-input">কপি</button>
-        </div>
-      </label>
-      <button id="btn-rotate" class="btn ghost small">টোকেন বদলান</button>
-
-      <h3 class="sub">পাসওয়ার্ড বদলান</h3>
-      <div class="row">
-        <label class="field inline"><span>বর্তমান</span>
-          <input id="pw-old" type="password" autocomplete="current-password">
-        </label>
-        <label class="field inline"><span>নতুন</span>
-          <input id="pw-new" type="password" autocomplete="new-password">
-        </label>
-        <button id="btn-pw" class="btn ghost">সেভ করুন</button>
-      </div>
-
-      <h3 class="sub">প্যানেল URL</h3>
-      <label class="field">
-        <span>অন্য কোথাও হোস্ট করলে সার্ভার URL বদলান</span>
-        <div class="copyline">
-          <input id="in-server2" type="url" placeholder="https://...workers.dev">
-          <button id="btn-server-save" class="btn ghost small">সেভ</button>
-        </div>
-      </label>
     </section>
 
     <footer class="foot muted small">GhorCam · Cloudflare Workers + D1 + R2</footer>
@@ -212,6 +143,7 @@
 
 <div id="toast" class="toast hidden"></div>
 
+<script src="./config.js"></script>
 <script src="./app.js"></script>
 </body>
 </html>

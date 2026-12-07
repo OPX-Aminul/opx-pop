@@ -85,12 +85,6 @@
       body = JSON.stringify(opts.json);
     }
     const res = await fetch(state.server + path, { method: opts.method || 'GET', headers, body });
-    if (res.status === 401) {
-      state.token = '';
-      localStorage.removeItem(LS.token);
-      showAuth(false);
-      throw new Error('লগইন দরকার');
-    }
     const text = await res.text();
     let data = null;
     try {
@@ -105,80 +99,14 @@
     return data;
   }
 
-  const mediaUrl = (item) => `${state.server}/api/media/${item.id}?t=${encodeURIComponent(state.token)}`;
+  const mediaUrl = (item) => `${state.server}/api/media/${item.id}`;
 
   /* ─────────────────────────────── views ───────────────────────────── */
 
-  function showAuth(isSetup) {
-    state.setup = !!isSetup;
-    $('view-auth').classList.remove('hidden');
-    $('view-main').classList.add('hidden');
-    $('pw2-wrap').classList.toggle('hidden', !isSetup);
-    $('pw-label').textContent = isSetup ? 'নতুন পাসওয়ার্ড' : 'পাসওয়ার্ড';
-    $('btn-auth').textContent = isSetup ? 'পাসওয়ার্ড সেট করুন' : 'লগইন';
-    $('auth-hint').textContent = isSetup
-      ? 'প্রথমবার: একটা অ্যাডমিন পাসওয়ার্ড ঠিক করুন (কমপক্ষে ৬ অক্ষর)।'
-      : 'অ্যাডমিন পাসওয়ার্ড দিয়ে লগইন করুন।';
-    $('in-server').value = state.server;
-    $('auth-error').classList.add('hidden');
-  }
-
   function showMain() {
-    $('view-auth').classList.add('hidden');
     $('view-main').classList.remove('hidden');
     $('set-server').textContent = state.server;
-    $('set-server-input').value = state.server;
-    $('in-server2').value = state.server;
     startPolling();
-  }
-
-  /* ──────────────────────────────── auth ──────────────────────────────── */
-
-  async function doAuth() {
-    const errEl = $('auth-error');
-    errEl.classList.add('hidden');
-    const server = $('in-server').value.trim().replace(/\/+$/, '');
-    const pw = $('in-password').value;
-    if (!server) return fail('সার্ভার URL দিন');
-    if (!pw) return fail('পাসওয়ার্ড দিন');
-    if (state.setup && pw !== $('in-password2').value) return fail('দুইবার একই পাসওয়ার্ড দিন');
-    state.server = server;
-    localStorage.setItem(LS.server, server);
-
-    const btn = $('btn-auth');
-    btn.disabled = true;
-    try {
-      const data = await api(state.setup ? '/api/setup' : '/api/login', {
-        method: 'POST',
-        json: { password: pw },
-      });
-      state.token = data.token;
-      localStorage.setItem(LS.token, data.token);
-      $('in-password').value = '';
-      $('in-password2').value = '';
-      showMain();
-      await refreshOverview();
-      await refreshGallery(true);
-      loadNotifications().catch(() => {});
-      toast(state.setup ? 'পাসওয়ার্ড সেট হয়েছে' : 'লগইন হয়েছে');
-      state.setup = false;
-    } catch (e) {
-      fail(e.message);
-    } finally {
-      btn.disabled = false;
-    }
-
-    function fail(msg) {
-      errEl.textContent = msg;
-      errEl.classList.remove('hidden');
-    }
-  }
-
-  function logout() {
-    localStorage.removeItem(LS.token);
-    state.token = '';
-    stopPolling();
-    showAuth(false);
   }
 
   /* ─────────────────────────────── polling ─────────────────────────────── */
@@ -222,7 +150,7 @@
 
     $('set-server').textContent = state.server;
     $('set-bytes').textContent = `${fmtBytes(data.bytes)} · ${data.counts.photo} ছবি, ${data.counts.video} ভিডিও, ${data.counts.audio} অডিও`;
-    $('set-token-input').value = data.deviceToken || '';
+    $('set-token-value').textContent = data.deviceToken || '—';
     $('gal-count').textContent = `${data.counts.photo + data.counts.video + data.counts.audio} আইটেম`;
     return data;
   }
@@ -529,53 +457,30 @@
   /* ─────────────────────────────── boot ─────────────────────────────── */
 
   function guessServer() {
+    const baked = (window.GHORCAM_API || '').trim().replace(/\/+$/, '');
+    if (baked) return baked;
     const saved = (localStorage.getItem(LS.server) || '').trim().replace(/\/+$/, '');
     if (saved) return saved;
-    if (location.protocol.startsWith('http') && !/^(localhost|127\.|0\.0\.0\.0)/.test(location.hostname)) {
-      return location.origin;
-    }
+    if (location.protocol.startsWith('http')) return location.origin;
     return '';
   }
 
   async function boot() {
     state.server = guessServer();
-    state.token = localStorage.getItem(LS.token) || '';
-
-    if (state.token && state.server) {
-      try {
-        await api('/api/admin/overview');
-        showMain();
-        await refreshOverview();
-        await refreshGallery(true);
-        return;
-      } catch {
-        /* fall through to auth */
-      }
-    }
-
-    showAuth(false);
-    if (state.server) {
-      try {
-        const h = await fetch(state.server + '/api/health').then((r) => r.json());
-        if (h && h.setup === false) showAuth(true);
-      } catch {
-        /* server not reachable — leave login form */
-      }
+    state.token = '';
+    showMain();
+    try {
+      await refreshOverview();
+      await refreshGallery(true);
+      loadNotifications().catch(() => {});
+    } catch (e) {
+      toast('সার্ভারের সাথে যোগ হচ্ছে না: ' + e.message, 6000);
     }
   }
 
   /* ─────────────────────────────── wiring ─────────────────────────────── */
 
   function wire() {
-    $('btn-auth').addEventListener('click', doAuth);
-    $('in-password').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') doAuth();
-    });
-    $('in-password2').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') doAuth();
-    });
-    $('btn-logout').addEventListener('click', logout);
-
     document.querySelectorAll('[data-act="photo"]').forEach((b) =>
       b.addEventListener('click', () => sendCommand('photo', b.dataset.cam, 0)),
     );
@@ -641,66 +546,11 @@
       if (e.key === 'Escape') closeLightbox();
     });
 
-    document.querySelectorAll('[data-copy]').forEach((b) =>
-      b.addEventListener('click', async () => {
-        const input = $(b.dataset.copy);
-        try {
-          await navigator.clipboard.writeText(input.value);
-          toast('কপি হয়েছে');
-        } catch {
-          input.select();
-          document.execCommand('copy');
-          toast('কপি হয়েছে');
-        }
-      }),
-    );
-
-    $('btn-rotate').addEventListener('click', async () => {
-      if (!confirm('নতুন টোকেন বানালে পুরোনো টোকেন আর কাজ করবে না, অ্যাপে আবার বসাতে হবে। চালিয়ে যাবেন?')) return;
-      try {
-        const data = await api('/api/admin/device-token/rotate', { method: 'POST' });
-        $('set-token-input').value = data.deviceToken;
-        toast('নতুন টোকেন তৈরি হয়েছে — অ্যাপে বসান');
-      } catch (e) {
-        toast(e.message);
-      }
-    });
-
-    $('btn-pw').addEventListener('click', async () => {
-      const cur = $('pw-old').value;
-      const next = $('pw-new').value;
-      if (!cur || next.length < 6) return toast('কমপক্ষে ৬ অক্ষরের নতুন পাসওয়ার্ড দিন');
-      try {
-        const data = await api('/api/admin/password', {
-          method: 'POST',
-          json: { currentPassword: cur, newPassword: next },
-        });
-        state.token = data.token;
-        localStorage.setItem(LS.token, data.token);
-        $('pw-old').value = '';
-        $('pw-new').value = '';
-        toast('পাসওয়ার্ড বদলানো হয়েছে');
-      } catch (e) {
-        toast(e.message);
-      }
-    });
-
-    $('btn-server-save').addEventListener('click', () => {
-      const v = $('in-server2').value.trim().replace(/\/+$/, '');
-      if (!v.startsWith('http')) return toast('সঠিক URL দিন');
-      state.server = v;
-      localStorage.setItem(LS.server, v);
-      $('set-server').textContent = v;
-      $('set-server-input').value = v;
-      toast('সার্ভার URL সেভ হয়েছে');
-      refreshOverview().catch(() => {});
-      refreshGallery(true, true).catch(() => {});
-    });
   }
 
   wire();
   boot().catch((e) => {
     console.error(e);
-    showAuth(false);
+    toast(e.message, 6000);
   });
 })();
