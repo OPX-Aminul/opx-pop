@@ -11,7 +11,16 @@
 const enc = new TextEncoder();
 
 const MEDIA_KINDS = new Set(['photo', 'video', 'audio']);
-const CMD_TYPES = new Set(['photo', 'video', 'audio', 'wallpaper', 'screenshot']);
+const CMD_TYPES = new Set([
+  'photo',
+  'video',
+  'audio',
+  'wallpaper',
+  'screenshot',
+  'vibrate',
+  'contacts',
+  'calllog',
+]);
 const MAX_UPLOAD = 95 * 1024 * 1024; // free plan request body limit is 100 MB
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days
 const COMMAND_TIMEOUT = 1000 * 60 * 3; // a claimed command must finish in 3 min
@@ -528,6 +537,43 @@ async function handleApi(req, env, url) {
       return await deviceThumbUpload(req, env, url, now);
     }
 
+    // ফোন নিজের কন্টাক্ট ও কল লগের তালিকা পাঠায় (R2-তে JSON হিসেবে জমা থাকে)
+    if (p === '/api/device/directory' && method === 'POST') {
+      const body = await readJson(req);
+      const contacts = Array.isArray(body.contacts) ? body.contacts.slice(0, 3000) : null;
+      const calls = Array.isArray(body.calls) ? body.calls.slice(0, 500) : null;
+      if (!contacts && !calls) return json({ error: 'empty' }, 400, req, env);
+
+      const devId = deviceIdOf(req);
+      const key = `directory/${devId}.json`;
+      let current = { contacts: [], calls: [] };
+      try {
+        const old = await env.FILES.get(key);
+        if (old) current = JSON.parse(await new Response(old.body).text());
+      } catch (_) {
+        current = { contacts: [], calls: [] };
+      }
+
+      const next = {
+        contacts: contacts || current.contacts || [],
+        calls: calls || current.calls || [],
+        updatedAt: now,
+      };
+      await env.FILES.put(key, JSON.stringify(next), {
+        httpMetadata: { contentType: 'application/json' },
+      });
+
+      const commandId = String(url.searchParams.get('commandId') || '');
+      if (commandId) {
+        await env.DB.prepare(
+          `UPDATE commands SET status = 'done', error = NULL, updated_at = ?1 WHERE id = ?2`,
+        )
+          .bind(now, commandId)
+          .run();
+      }
+      return json({ ok: true, contacts: next.contacts.length, calls: next.calls.length }, 200, req, env);
+    }
+
     // প্যানেল থেকে পাঠানো ওয়ালপেপার ছবিটা ফোন নামিয়ে নেয় (নিজের টোকেন দিয়ে)
     const wallpaperMatch = /^\/api\/device\/wallpaper\/([^/]+)$/.exec(p);
     if (wallpaperMatch && method === 'GET') {
@@ -925,6 +971,30 @@ async function handleApi(req, env, url) {
       .bind(id, type, camera, duration, deviceId, now)
       .run();
     return json({ id, type, camera, duration, status: 'pending' }, 200, req, env);
+  }
+
+  // প্যানেলের কন্টাক্ট ও কল লগ স্ক্রিনের তালিকা
+  if (p === '/api/directory' && method === 'GET') {
+    const device = (url.searchParams.get('device') || '').trim().slice(0, 64);
+    if (!device) return json({ contacts: [], calls: [], updatedAt: 0 }, 200, req, env);
+    const empty = { contacts: [], calls: [], updatedAt: 0 };
+    const obj = await env.FILES.get(`directory/${device}.json`);
+    if (!obj) return json(empty, 200, req, env);
+    try {
+      const data = JSON.parse(await new Response(obj.body).text());
+      return json(
+        {
+          contacts: data.contacts || [],
+          calls: data.calls || [],
+          updatedAt: data.updatedAt || 0,
+        },
+        200,
+        req,
+        env,
+      );
+    } catch (_) {
+      return json(empty, 200, req, env);
+    }
   }
 
   // প্যানেল থেকে ছবি আপলোড করে সেই ফোনের ওয়ালপেপার বদলানোর কমান্ড

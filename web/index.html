@@ -82,6 +82,18 @@
           <span class="ai-ico">📱</span>
           <span class="ai-label">স্ক্রিন</span>
         </button>
+        <button class="app-icon" data-screen="calls">
+          <span class="ai-ico">📞</span>
+          <span class="ai-label">কল লগ</span>
+        </button>
+        <button class="app-icon" data-screen="contacts">
+          <span class="ai-ico">📇</span>
+          <span class="ai-label">কন্টাক্ট</span>
+        </button>
+        <button class="app-icon" data-screen="vibrate">
+          <span class="ai-ico">📳</span>
+          <span class="ai-label">ভাইব্রেট</span>
+        </button>
       </div>
 
       <button id="btn-more" class="more-btn">আরও ফিচার দেখুন</button>
@@ -90,12 +102,9 @@
         <p class="muted small">এগুলো আস্তে আস্তে যোগ হবে — এখনো চালু হয়নি।</p>
         <div class="more-grid">
           <span class="more-item">📁 ফাইল</span>
-          <span class="more-item">📞 কল লগ</span>
           <span class="more-item">💬 এসএমএস</span>
-          <span class="more-item">📇 কন্টাক্ট</span>
           <span class="more-item">📱 অ্যাপ লিস্ট</span>
           <span class="more-item">📋 ক্লিপবোর্ড</span>
-          <span class="more-item">📳 ভাইব্রেট</span>
           <span class="more-item">🗣️ কথা বলা</span>
           <span class="more-item">📍 লোকেশন</span>
           <span class="more-item">🔊 ভলিউম</span>
@@ -237,6 +246,52 @@
       </div>
       <div id="shot-grid" class="gal-grid"></div>
       <div id="shot-empty" class="empty hidden">এখনো কোনো স্ক্রিনশট নেই।</div>
+    </section>
+
+    <!-- কল লগ -->
+    <section id="screen-calls" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>কল লগ</h2>
+        <span id="calls-status" class="muted small"></span>
+      </div>
+      <p class="muted small">এই ফোনে আসা-যাওয়া কলের তালিকা — কে, কখন, কতক্ষণ। "আপডেট" চাপলে ফোন থেকে টেনে আনা হবে।</p>
+      <div class="row">
+        <button id="btn-calls" class="btn primary">📞 কল লগ আপডেট</button>
+        <input id="calls-q" class="grow" type="search" placeholder="নাম বা নম্বর খুঁজুন">
+      </div>
+      <div id="calls-count" class="muted small"></div>
+      <div id="calls-list" class="dir-list"></div>
+      <div id="calls-empty" class="empty hidden">এখনো কল লগ আনা হয়নি।</div>
+    </section>
+
+    <!-- কন্টাক্ট -->
+    <section id="screen-contacts" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>কন্টাক্ট</h2>
+        <span id="contacts-status" class="muted small"></span>
+      </div>
+      <p class="muted small">এই ফোনে রাখা নাম-নম্বরের তালিকা। "আপডেট" চাপলে ফোন থেকে টেনে আনা হবে।</p>
+      <div class="row">
+        <button id="btn-contacts" class="btn primary">📇 কন্টাক্ট আপডেট</button>
+        <input id="contacts-q" class="grow" type="search" placeholder="নাম বা নম্বর খুঁজুন">
+      </div>
+      <div id="contacts-count" class="muted small"></div>
+      <div id="contacts-list" class="dir-list"></div>
+      <div id="contacts-empty" class="empty hidden">এখনো কন্টাক্ট আনা হয়নি।</div>
+    </section>
+
+    <!-- ভাইব্রেট -->
+    <section id="screen-vibrate" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>ভাইব্রেট</h2>
+        <span id="vib-status" class="muted small"></span>
+      </div>
+      <p class="muted small">চাপ দিলে ফোনটা জোরে কয়েক সেকেন্ড কাঁপবে। ঘরে কেউ ঢুকে পড়লে সাড়া পেয়ে বুঝবে যে বাড়ির লোক টের পেয়েছে।</p>
+      <button id="btn-vibrate" class="btn primary wide">📳 ভাইব্রেট করুন</button>
+      <p class="muted small">ফোনে ভাইব্রেট সাপোর্ট থাকলে সাথে সাথে কাজ করবে — অনলাইন থাকতে হবে।</p>
     </section>
 
   </div>

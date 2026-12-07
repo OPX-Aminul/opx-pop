@@ -638,5 +638,73 @@ r = await call('/api/commands?device=doorphone01', { token: newToken });
 const shotRow = (r.json.items || []).find((c) => c.id === shotCmd);
 check('screenshot command completed by the upload', !!shotRow && shotRow.status === 'done', shotRow);
 
+console.log('\n13. ভাইব্রেট, কন্টাক্ট, কল লগ');
+
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({ type: 'vibrate', deviceId: 'doorphone01' }),
+});
+check('vibrate command queued', r.status === 200 && r.json.type === 'vibrate', r.json);
+const vibrateCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets vibrate command', r.status === 200 && r.json.type === 'vibrate', r.json);
+
+r = await call('/api/device/command/' + vibrateCmd + '/complete', {
+  method: 'POST',
+  device: freshDevice,
+  headers: doorHdr,
+  body: JSON.stringify({ ok: true }),
+});
+check('vibrate command completed', r.status === 200, r.json);
+
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({ type: 'contacts', deviceId: 'doorphone01' }),
+});
+check('contacts command queued', r.status === 200 && r.json.type === 'contacts', r.json);
+const contactsCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets contacts command', r.status === 200 && r.json.type === 'contacts', r.json);
+
+r = await call('/api/device/directory?commandId=' + contactsCmd, {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/json' },
+  body: JSON.stringify({
+    contacts: [
+      { name: 'মা', phone: '01700000000' },
+      { name: 'Rahim', phone: '01800000000' },
+    ],
+  }),
+});
+check('phone uploads contacts', r.status === 200 && r.json.contacts === 2, r.json);
+
+r = await call('/api/directory?device=doorphone01', { token: newToken });
+check(
+  'panel reads contacts',
+  r.status === 200 && r.json.contacts.length === 2 && r.json.calls.length === 0,
+  r.json,
+);
+
+r = await call('/api/device/directory', {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/json' },
+  body: JSON.stringify({
+    calls: [{ name: 'মা', number: '01700000000', type: 'missed', at: Date.now(), duration: 0 }],
+  }),
+});
+check('phone uploads call log', r.status === 200 && r.json.calls === 1, r.json);
+
+r = await call('/api/directory?device=doorphone01', { token: newToken });
+check('contacts kept when call log arrives', r.json.contacts.length === 2 && r.json.calls.length === 1, r.json);
+
+r = await call('/api/directory?device=doorphone01');
+check('directory needs the admin token', r.status === 401, r.status);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

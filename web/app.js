@@ -15,6 +15,7 @@
     camItems: [],
     micItems: [],
     shots: [],
+    directory: { contacts: [], calls: [] },
     nextBefore: null,
     newestTs: 0,
     freshIds: null,
@@ -202,6 +203,7 @@
     state.camItems = [];
     state.micItems = [];
     state.shots = [];
+    state.directory = { contacts: [], calls: [] };
     state.nextBefore = null;
     state.newestTs = 0;
     state.freshIds = null;
@@ -260,6 +262,76 @@
     if (name === 'mic') loadMic();
     if (name === 'notif') loadNotifications(true);
     if (name === 'shot') loadShots();
+    if (name === 'calls' || name === 'contacts') loadDirectory();
+  }
+
+  /* ───────────────────── কন্টাক্ট ও কল লগ ───────────────────── */
+
+  async function loadDirectory() {
+    if (!state.device) return;
+    const data = await api('/api/directory?device=' + encodeURIComponent(state.device.id));
+    state.directory = data || { contacts: [], calls: [] };
+    renderCalls();
+    renderContacts();
+  }
+
+  function callLabel(type) {
+    if (type === 'incoming') return 'ইনকামিং';
+    if (type === 'outgoing') return 'আউটগোয়িং';
+    if (type === 'missed') return 'মিসড';
+    if (type === 'rejected') return 'রিজেক্ট';
+    return 'অন্য';
+  }
+
+  function renderCalls() {
+    const q = ($('calls-q').value || '').trim().toLowerCase();
+    const rows = (state.directory.calls || []).filter(
+      (c) =>
+        !q ||
+        String(c.name || '').toLowerCase().includes(q) ||
+        String(c.number || '').includes(q),
+    );
+    $('calls-empty').classList.toggle('hidden', rows.length > 0);
+    $('calls-count').textContent = rows.length ? `${rows.length} টি কল` : '';
+    $('calls-list').innerHTML = rows
+      .map((c) => {
+        const dur = Number(c.duration) > 0 ? ' · ' + esc(fmtDur(Number(c.duration))) : '';
+        return `<div class="dir-row">
+          <span class="dir-dot ${esc(c.type || 'other')}"></span>
+          <span class="dir-main">
+            <span class="dir-name">${esc(c.name || c.number || 'অজানা')}</span>
+            <span class="dir-sub">${esc(c.number || '')} · ${esc(callLabel(c.type))}${dur}</span>
+          </span>
+          <span class="dir-meta">${esc(fmtTime(c.at))}</span>
+        </div>`;
+      })
+      .join('');
+  }
+
+  function renderContacts() {
+    const q = ($('contacts-q').value || '').trim().toLowerCase();
+    const rows = (state.directory.contacts || []).filter(
+      (c) =>
+        !q ||
+        String(c.name || '').toLowerCase().includes(q) ||
+        String(c.phone || '').includes(q),
+    );
+    $('contacts-empty').classList.toggle('hidden', rows.length > 0);
+    $('contacts-count').textContent = rows.length ? `${rows.length} টি নাম্বার` : '';
+    $('contacts-list').innerHTML = rows
+      .slice(0, 400)
+      .map((c) => {
+        const initial = String(c.name || '?').trim().charAt(0).toUpperCase() || '?';
+        return `<div class="dir-row">
+          <span class="dir-avatar">${esc(initial)}</span>
+          <span class="dir-main">
+            <span class="dir-name">${esc(c.name || 'নাম নেই')}</span>
+            <span class="dir-sub">${esc(c.phone || '')}</span>
+          </span>
+          <a class="dir-call" href="tel:${esc(c.phone || '')}" title="কল করুন">📞</a>
+        </div>`;
+      })
+      .join('');
   }
 
   /* ───────────────────────────── স্ক্রিনশট ───────────────────────────── */
@@ -596,6 +668,7 @@
             if (state.screen === 'gallery') await loadGallery(true, true);
             if (state.screen === 'mic') await loadMic();
             if (state.screen === 'shot') await loadShots();
+            if (state.screen === 'calls' || state.screen === 'contacts') await loadDirectory();
             loadDevices(true).catch(() => {});
           }
         } else if (cmd.status === 'failed' || cmd.status === 'cancelled') {
@@ -744,6 +817,12 @@
       sendCommand('audio', 'back', Number($('in-audio-dur').value), $('mic-status')),
     );
     $('btn-shot').addEventListener('click', () => sendCommand('screenshot', 'back', 0, $('shot-status')));
+    $('btn-calls').addEventListener('click', () => sendCommand('calllog', 'back', 0, $('calls-status')));
+    $('btn-contacts').addEventListener('click', () => sendCommand('contacts', 'back', 0, $('contacts-status')));
+    $('btn-vibrate').addEventListener('click', () => sendCommand('vibrate', 'back', 0, $('vib-status')));
+
+    $('calls-q').addEventListener('input', renderCalls);
+    $('contacts-q').addEventListener('input', renderContacts);
 
     const onGridClick = (e) => {
       const dl = e.target.closest('[data-dl]');

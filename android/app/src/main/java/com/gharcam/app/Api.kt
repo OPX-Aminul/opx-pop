@@ -168,6 +168,30 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         }
     }
 
+    /** কন্টাক্ট / কল লগের তালিকা সার্ভারে পাঠায়। */
+    fun uploadDirectory(payload: JSONObject, commandId: String?): Pair<Boolean, String?> {
+        var path = "/api/device/directory"
+        if (!commandId.isNullOrBlank()) path += "?commandId=" + URLEncoder.encode(commandId, "UTF-8")
+        return try {
+            val conn = open(path, "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            val body = payload.toString().toByteArray()
+            conn.setFixedLengthStreamingMode(body.size)
+            conn.outputStream.use { it.write(body) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.close()
+                true to null
+            } else {
+                drain(conn)
+                false to "HTTP $code"
+            }
+        } catch (e: Exception) {
+            false to (e.message ?: "directory upload failed")
+        }
+    }
+
     /** গ্যালারির ছোট থাম্বনেইল পাঠায় (আসল ফাইল নয়)। */
     fun uploadThumb(
         file: File,

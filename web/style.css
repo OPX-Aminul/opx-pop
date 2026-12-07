@@ -479,6 +479,33 @@ body { background: #070c13; }
 /* ── ওয়ালপেপার ────────────────────────────────── */
 .app-icon[data-screen="wallpaper"] .ai-ico { background: linear-gradient(160deg, #43306f, #1b1430); border-color: #4f3a84; }
 .app-icon[data-screen="shot"] .ai-ico { background: linear-gradient(160deg, #1f5266, #0b2029); border-color: #2a6a85; }
+.app-icon[data-screen="calls"] .ai-ico { background: linear-gradient(160deg, #1f4b3a, #0b211a); border-color: #2a6b52; }
+.app-icon[data-screen="contacts"] .ai-ico { background: linear-gradient(160deg, #2f4a6b, #111d2b); border-color: #3a5f85; }
+.app-icon[data-screen="vibrate"] .ai-ico { background: linear-gradient(160deg, #6b3b1f, #2b160b); border-color: #85502a; }
+
+/* ── কন্টাক্ট ও কল লগের তালিকা ─────────────────── */
+.dir-list { display: grid; gap: 8px; max-height: 460px; overflow-y: auto; margin-top: 10px; }
+.dir-row {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center;
+  background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 10px; padding: 9px 11px;
+}
+.dir-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.dir-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dir-sub { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dir-meta { font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.dir-dot { width: 8px; height: 8px; border-radius: 50%; background: #4b5a68; }
+.dir-dot.incoming { background: #22c55e; }
+.dir-dot.outgoing { background: #3ba9e0; }
+.dir-dot.missed { background: #ef4444; }
+.dir-dot.rejected { background: #b45309; }
+.dir-avatar {
+  width: 32px; height: 32px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: #152738; color: #9fd3ff; font-size: 13px; font-weight: 700;
+}
+.dir-call { text-decoration: none; font-size: 16px; opacity: .85; }
+.dir-call:hover { opacity: 1; }
 .file-drop {
   display: grid; place-items: center; gap: 6px;
   border: 1px dashed #2c4f6b; border-radius: 10px;

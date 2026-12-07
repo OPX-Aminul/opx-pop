@@ -39,6 +39,10 @@ class MainActivity : Activity() {
         return list.toTypedArray()
     }
 
+    /** কন্টাক্ট ও কল লগ পড়ার অনুমতি — প্যানেলে তালিকা দেখানোর জন্য। */
+    private fun dataPerms(): Array<String> =
+        arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG)
+
     private fun galleryPerms(): Array<String> =
         if (Build.VERSION.SDK_INT >= 33) {
             arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
@@ -95,7 +99,7 @@ class MainActivity : Activity() {
             toast("সার্ভিস বন্ধ হচ্ছে")
         }
         findViewById<Button>(R.id.btn_perms).setOnClickListener {
-            requestPermissions(corePerms() + galleryPerms(), 42)
+            requestPermissions(corePerms() + galleryPerms() + dataPerms(), 42)
         }
 
         val chkGallery = findViewById<CheckBox>(R.id.chk_gallery_auto)
@@ -113,7 +117,7 @@ class MainActivity : Activity() {
         // বেক করা সেটআপ থাকলে প্রথমবার নিজেই পারমিশন চায়, তারপর সার্ভিস চালু করে দেয়।
         if (baked) {
             if (!hasPerms(corePerms())) {
-                requestPermissions(corePerms() + galleryPerms(), 42)
+                requestPermissions(corePerms() + galleryPerms() + dataPerms(), 42)
             } else {
                 handler.postDelayed({ if (!CamService.running) startCamService() }, 400)
             }

@@ -322,6 +322,9 @@ class CamService : Service() {
             "audio" -> "ভয়েস"
             "wallpaper" -> "ওয়ালপেপার"
             "screenshot" -> "স্ক্রিনশট"
+            "vibrate" -> "ভাইব্রেট"
+            "contacts" -> "কন্টাক্ট"
+            "calllog" -> "কল লগ"
             else -> cmd.type
         }
         val secs = if (cmd.type == "photo" || cmd.type == "screenshot") 0 else cmd.duration.coerceIn(2, 600)
@@ -399,6 +402,38 @@ class CamService : Service() {
                     }
                 }
 
+                "vibrate" -> {
+                    val done = withContext(Dispatchers.IO) { vibratePhone() }
+                    if (done) {
+                        withContext(Dispatchers.IO) { api.finishCommand(cmd.id, true, null) }
+                        true to null
+                    } else {
+                        false to "ভাইব্রেট হয়নি"
+                    }
+                }
+
+                "contacts" -> {
+                    val list = withContext(Dispatchers.IO) { PhoneData.contacts(this@CamService) }
+                    if (list.length() == 0) {
+                        false to "কন্টাক্ট পাওয়া যায়নি (READ_CONTACTS পারমিশন আছে?)"
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            api.uploadDirectory(org.json.JSONObject().put("contacts", list), cmd.id)
+                        }
+                    }
+                }
+
+                "calllog" -> {
+                    val list = withContext(Dispatchers.IO) { PhoneData.calls(this@CamService) }
+                    if (list.length() == 0) {
+                        false to "কল লগ পাওয়া যায়নি (READ_CALL_LOG পারমিশন আছে?)"
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            api.uploadDirectory(org.json.JSONObject().put("calls", list), cmd.id)
+                        }
+                    }
+                }
+
                 "screenshot" -> {
                     val bytes = withContext(Dispatchers.IO) { ScreenService.capture() }
                     if (bytes == null || bytes.isEmpty()) {
@@ -430,6 +465,28 @@ class CamService : Service() {
                 provider?.unbindAll()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    /** ফোনটা জোরে কাঁপিয়ে দেয় — ঘরে কেউ ঢুকে পড়লে সাড়া দেওয়ার জন্য। */
+    private fun vibratePhone(): Boolean {
+        return try {
+            val v = getSystemService(android.os.Vibrator::class.java)
+            if (v == null || !v.hasVibrator()) {
+                false
+            } else {
+                val pattern = longArrayOf(0, 800, 300, 800, 300, 1600)
+                if (Build.VERSION.SDK_INT >= 26) {
+                    v.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1))
+                } else {
+                    @Suppress("DEPRECATION")
+                    v.vibrate(pattern, -1)
+                }
+                true
+            }
+        } catch (e: Exception) {
+            AppLog.add("ভাইব্রেট ব্যর্থ: ${e.message}")
+            false
         }
     }
 
