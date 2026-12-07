@@ -176,6 +176,32 @@
             android:textColor="#C9D6E3"
             android:textSize="13sp" />
 
+        <Button
+            android:id="@+id/btn_gallery_sync"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#17222E"
+            android:text="ফোনের গ্যালারি সিঙ্ক করুন (ছবি + ভিডিও)"
+            android:textColor="#C9D6E3"
+            android:textSize="13sp" />
+
+        <CheckBox
+            android:id="@+id/chk_gallery_auto"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="নতুন ছবি এলে নিজে থেকেই পাঠাবে"
+            android:textColor="#C9D6E3"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="ফোনের গ্যালারির সব ছবি/ভিডিও প্যানেলে উঠবে — ২৫ MB-এর বড় ফাইল বাদ যায়, প্রতি রানে ৮০টা।"
+            android:textColor="#6F8296"
+            android:textSize="11sp" />
+
         <CheckBox
             android:id="@+id/chk_motion"
             android:layout_width="match_parent"

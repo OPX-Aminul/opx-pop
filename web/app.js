@@ -278,7 +278,8 @@
         const src = mediaUrl(it);
         const dl = src + '&dl=1';
         const label = it.kind === 'photo' ? 'ছবি' : it.kind === 'video' ? 'ভিডিও' : 'অডিও';
-        const motion = it.source === 'motion' ? 'মোশন' : '';
+        const motion =
+          it.source === 'motion' ? 'মোশন' : it.source === 'phone_gallery' ? 'ফোন গ্যালারি' : '';
         const fresh = state.freshIds && state.freshIds.has(it.id) ? ' fresh' : '';
         const dlBtn = `<a class="tile-dl" href="${esc(dl)}" download title="ডাউনলোড">⬇</a>`;
         if (it.kind === 'photo') {

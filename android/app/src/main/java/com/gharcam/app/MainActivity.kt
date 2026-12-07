@@ -33,16 +33,21 @@ class MainActivity : Activity() {
     private lateinit var tvStatus: TextView
     private lateinit var tvLog: TextView
 
-    private val perms: Array<String> =
+    private fun corePerms(): Array<String> {
+        val list = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33) list += Manifest.permission.POST_NOTIFICATIONS
+        return list.toTypedArray()
+    }
+
+    private fun galleryPerms(): Array<String> =
         if (Build.VERSION.SDK_INT >= 33) {
-            arrayOf(
-                Manifest.permission.CAMERA,
-                Manifest.permission.RECORD_AUDIO,
-                Manifest.permission.POST_NOTIFICATIONS,
-            )
+            arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
         } else {
-            arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
         }
+
+    private fun hasPerms(list: Array<String>): Boolean =
+        list.all { ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED }
 
     private val refresh = object : Runnable {
         override fun run() {
@@ -80,8 +85,13 @@ class MainActivity : Activity() {
             toast("সার্ভিস বন্ধ হচ্ছে")
         }
         findViewById<Button>(R.id.btn_perms).setOnClickListener {
-            requestPermissions(perms, 42)
+            requestPermissions(corePerms() + galleryPerms(), 42)
         }
+
+        val chkGallery = findViewById<CheckBox>(R.id.chk_gallery_auto)
+        chkGallery.isChecked = prefs.galleryAutoSync
+        chkGallery.setOnCheckedChangeListener { _, checked -> prefs.galleryAutoSync = checked }
+        findViewById<Button>(R.id.btn_gallery_sync).setOnClickListener { syncGallery() }
         findViewById<Button>(R.id.btn_battery).setOnClickListener { askBatteryExemption() }
         findViewById<Button>(R.id.btn_notif).setOnClickListener { openNotificationAccess() }
         findViewById<Button>(R.id.btn_clear_log).setOnClickListener {
@@ -114,8 +124,8 @@ class MainActivity : Activity() {
             toast("ডিভাইস টোকেন বসান (অ্যাডমিন প্যানেল থেকে কপি করুন)")
             return
         }
-        if (!hasAllPerms()) {
-            requestPermissions(perms, 42)
+        if (!hasPerms(corePerms())) {
+            requestPermissions(corePerms(), 42)
             toast("আগে ক্যামেরা ও মাইক পারমিশন দিন")
             return
         }
@@ -133,8 +143,30 @@ class MainActivity : Activity() {
         render()
     }
 
-    private fun hasAllPerms(): Boolean = perms.all {
-        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    /** ফোনের নিজের গ্যালারির সব ছবি/ভিডিও সার্ভারে তোলে। */
+    private fun syncGallery() {
+        if (!hasPerms(corePerms())) {
+            requestPermissions(corePerms() + galleryPerms(), 42)
+            toast("আগে পারমিশন দিন")
+            return
+        }
+        if (!hasPerms(galleryPerms())) {
+            requestPermissions(galleryPerms(), 43)
+            toast("গ্যালারি পড়ার অনুমতি দিন")
+            return
+        }
+
+        val server = inServer.text.toString().trim().trimEnd('/')
+        val token = inToken.text.toString().trim()
+        if (!server.startsWith("https://") || token.length < 8) {
+            toast("আগে সার্ভার URL ও টোকেন দিয়ে চালু করুন")
+            return
+        }
+        prefs.serverUrl = server
+        prefs.deviceToken = token
+
+        ContextCompat.startForegroundService(this, CamService.intent(this, CamService.ACTION_SYNC_GALLERY))
+        toast("গ্যালারি সিঙ্ক শুরু — লগে অগ্রগতি দেখুন")
     }
 
     private fun notificationAccessEnabled(): Boolean {
@@ -183,11 +215,13 @@ class MainActivity : Activity() {
 
     private fun render() {
         val running = CamService.running
-        val permsOk = hasAllPerms()
+        val permsOk = hasPerms(corePerms())
         tvStatus.text = buildString {
             append(if (running) "🟢 সার্ভিস চালু" else "🔴 সার্ভিস বন্ধ")
             append("   ·   ")
             append(if (permsOk) "পারমিশন ঠিক আছে" else "পারমিশন নেই")
+            append("   ·   ")
+            append(if (hasPerms(galleryPerms())) "গ্যালারি পড়া যাবে" else "গ্যালারি পারমিশন নেই")
             append("   ·   ")
             append(if (notificationAccessEnabled()) "নোটিফিকেশন অ্যাক্সেস আছে" else "নোটিফিকেশন অ্যাক্সেস নেই")
             append("\n")

@@ -377,6 +377,18 @@ const dlRes = await worker.fetch(
 const cd = dlRes.headers.get('content-disposition') || '';
 check('dl=1 makes it an attachment with filename', cd.startsWith('attachment') && cd.includes('.jpg'), cd);
 
+r = await call('/api/device/media?kind=photo&source=phone_gallery', {
+  method: 'POST',
+  device: freshDevice,
+  body: fakeJpeg,
+  headers: { 'content-type': 'image/jpeg' },
+});
+check('phone gallery photo stored', r.status === 200, r.json);
+const galleryPhotoId = r.json.id;
+r = await call('/api/media', { token: newToken });
+const galleryItem = r.json.items.find((i) => i.id === galleryPhotoId);
+check('source=phone_gallery round-trips', galleryItem && galleryItem.source === 'phone_gallery', galleryItem && galleryItem.source);
+
 const inlineRes = await worker.fetch(
   new Request(BASE + '/api/media/' + motionId + '?t=' + encodeURIComponent(newToken)),
   env,

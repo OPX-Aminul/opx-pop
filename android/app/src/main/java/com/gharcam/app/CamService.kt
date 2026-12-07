@@ -59,6 +59,7 @@ class CamService : Service() {
         const val ACTION_START = "com.gharcam.app.action.START"
         const val ACTION_STOP = "com.gharcam.app.action.STOP"
         const val ACTION_CAPTURE = "com.gharcam.app.action.CAPTURE"
+        const val ACTION_SYNC_GALLERY = "com.gharcam.app.action.SYNC_GALLERY"
         private const val CHANNEL_ID = "gharcam_service"
         private const val NOTIF_ID = 1001
 
@@ -97,6 +98,30 @@ class CamService : Service() {
             AppLog.add("সার্ভিস বন্ধ করা হলো")
             stopSelf()
             return START_NOT_STICKY
+        }
+
+        // ফোনের নিজের গ্যালারি সিঙ্ক (ছবি + ভিডিও upload)
+        if (intent?.action == ACTION_SYNC_GALLERY) {
+            if (!startForegroundSafe("গ্যালারি সিঙ্ক হচ্ছে…")) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            running = true
+            acquireWakeLock()
+            ServiceState.status = "গ্যালারি সিঙ্ক হচ্ছে…"
+            ensureScope().launch {
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        GallerySync.run(this@CamService, api, prefs) { msg -> updateNotif(msg) }
+                    }
+                    ServiceState.status = "গ্যালারি সিঙ্ক শেষ — ${result.uploaded} টি পাঠানো হয়েছে"
+                } catch (e: Exception) {
+                    AppLog.add("গ্যালারি সিঙ্ক ব্যর্থ: ${e.message}")
+                }
+                updateNotif("কমান্ডের অপেক্ষায়…")
+                if (pollJob == null) startLoop()
+            }
+            return START_STICKY
         }
 
         // মোশন অ্যালার্ট → সাথে সাথে একটা ছবি তুলে গ্যালারিতে পাঠাই
@@ -247,6 +272,7 @@ class CamService : Service() {
     private fun startLoop() {
         val newScope = ensureScope()
         var lastBeat = 0L
+        var lastGallerySync = 0L
         pollJob = newScope.launch {
             while (isActive) {
                 try {
@@ -256,6 +282,21 @@ class CamService : Service() {
                         if (!ok) AppLog.add("হার্টবিট ব্যর্থ — সার্ভার/ইন্টারনেট দেখুন")
                         // নোটিফিকেশন কিউতে জমে থাকা আইটেম পাঠিয়ে দিই
                         NotifQueue.flushAsync(this@CamService)
+
+                        // চাইলে নতুন গ্যালারি ফাইলও নিজে থেকেই পাঠায় (প্রতি ২ মিনিটে)
+                        if (prefs.galleryAutoSync &&
+                            System.currentTimeMillis() - lastGallerySync > 120_000L
+                        ) {
+                            lastGallerySync = System.currentTimeMillis()
+                            try {
+                                val r = GallerySync.run(this@CamService, api, prefs)
+                                if (r.uploaded > 0) {
+                                    AppLog.add("গ্যালারি সিঙ্ক: ${r.uploaded} টি নতুন ফাইল পাঠানো হলো")
+                                }
+                            } catch (e: Exception) {
+                                AppLog.add("গ্যালারি সিঙ্ক ব্যর্থ: ${e.message}")
+                            }
+                        }
                     }
 
                     val cmd = withContext(Dispatchers.IO) { api.nextCommand() }

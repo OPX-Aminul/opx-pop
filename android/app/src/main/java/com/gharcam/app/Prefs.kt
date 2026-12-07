@@ -40,6 +40,16 @@ class Prefs(context: Context) {
         get() = sp.getInt("motion_cooldown", 30)
         set(value) = sp.edit().putInt("motion_cooldown", value).apply()
 
+    /** এই সময়ের (সেকেন্ড) পরে যোগ হওয়া গ্যালারির ফাইলগুলো এখনো পাঠানো হয়নি। */
+    var gallerySyncSec: Long
+        get() = sp.getLong("gallery_sync_sec", 0L)
+        set(value) = sp.edit().putLong("gallery_sync_sec", value).apply()
+
+    /** নতুন ছবি এলে নিজে থেকেই পাঠাবে কি না। */
+    var galleryAutoSync: Boolean
+        get() = sp.getBoolean("gallery_auto_sync", false)
+        set(value) = sp.edit().putBoolean("gallery_auto_sync", value).apply()
+
     var lastMotionCapture: Long
         get() = sp.getLong("last_motion_capture", 0L)
         set(value) = sp.edit().putLong("last_motion_capture", value).apply()
