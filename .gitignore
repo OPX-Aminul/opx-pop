@@ -15,3 +15,6 @@ android/local.properties
 # misc
 .DS_Store
 *.log
+
+# deploy সময় ওয়ার্কফ্লো নিজেই বানায়
+web/config.js

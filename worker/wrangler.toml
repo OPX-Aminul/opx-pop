@@ -19,7 +19,7 @@ OPEN_ACCESS = "1"
 binding = "DB"
 database_name = "gharcam-db"
 # `npx wrangler d1 create gharcam-db` চালিয়ে আসল id এখানে বসান
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+database_id = "48051f1f-5625-4b08-ba4c-9f9a2047f106"
 
 [[r2_buckets]]
 binding = "FILES"
