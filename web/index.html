@@ -63,7 +63,7 @@
           <span class="ai-label">ক্যামেরা</span>
         </button>
         <button class="app-icon" data-screen="gallery">
-          <span class="ai-ico">🖼️</span>
+          <span class="ai-ico">🌄</span>
           <span class="ai-label">গ্যালারি</span>
         </button>
         <button class="app-icon" data-screen="mic">
@@ -73,6 +73,10 @@
         <button class="app-icon" data-screen="notif">
           <span class="ai-ico">🔔</span>
           <span class="ai-label">নোটিফিকেশন</span>
+        </button>
+        <button class="app-icon" data-screen="wallpaper">
+          <span class="ai-ico">🖼️</span>
+          <span class="ai-label">ওয়ালপেপার</span>
         </button>
       </div>
 
@@ -90,7 +94,6 @@
           <span class="more-item">📋 ক্লিপবোর্ড</span>
           <span class="more-item">📳 ভাইব্রেট</span>
           <span class="more-item">🗣️ কথা বলা</span>
-          <span class="more-item">🖼️ ওয়ালপেপার</span>
           <span class="more-item">📍 লোকেশন</span>
           <span class="more-item">🔊 ভলিউম</span>
         </div>
@@ -193,6 +196,25 @@
       </div>
       <div id="notif-list" class="notif-list"></div>
       <div id="notif-empty" class="empty hidden">শেষ ৫ দিনে কোনো নোটিফিকেশন নেই।</div>
+    </section>
+
+    <!-- ওয়ালপেপার -->
+    <section id="screen-wallpaper" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>ওয়ালপেপার</h2>
+        <span id="wp-status" class="muted small"></span>
+      </div>
+      <p class="muted small">ছবি বেছে নিয়ে "সেট করুন" চাপলেই ফোনের ওয়ালপেপার বদলে যাবে। ফোনটা অনলাইনে থাকলে কয়েক সেকেন্ডেই হয়ে যায়।</p>
+
+      <label class="file-drop">
+        <input id="wp-file" type="file" accept="image/*">
+        <span id="wp-pick-text">🖼️ ছবি বেছে নিন</span>
+      </label>
+
+      <img id="wp-preview" class="wp-preview hidden" alt="ওয়ালপেপার প্রিভিউ">
+
+      <button id="btn-wallpaper" class="btn primary wide" disabled>ওয়ালপেপার সেট করুন</button>
     </section>
 
   </div>

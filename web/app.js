@@ -19,6 +19,7 @@
     freshIds: null,
     notifBaseline: undefined,
     lbItem: null,
+    wpFile: null,
     timer: null,
     watching: null,
   };
@@ -208,6 +209,7 @@
     $('notif-q').value = '';
     $('cmd-status').textContent = '';
     $('mic-status').textContent = '';
+    resetWallpaperForm();
 
     $('view-home').classList.add('hidden');
     $('view-device').classList.remove('hidden');
@@ -558,15 +560,22 @@
         if (!cmd || cmd.id !== id) return;
         if (cmd.status === 'done') {
           clearInterval(state.watching);
-          statusEl.textContent = 'সম্পন্ন ✅';
-          toast('ফাইল চলে এসেছে');
-          if (state.screen === 'camera') await loadCamRecent();
-          if (state.screen === 'gallery') await loadGallery(true, true);
-          if (state.screen === 'mic') await loadMic();
-          loadDevices(true).catch(() => {});
+          if (statusEl === $('wp-status')) {
+            statusEl.textContent = 'সেট হয়ে গেছে ✅';
+            $('btn-wallpaper').disabled = false;
+            toast('ফোনের ওয়ালপেপার বদলে গেছে');
+          } else {
+            statusEl.textContent = 'সম্পন্ন ✅';
+            toast('ফাইল চলে এসেছে');
+            if (state.screen === 'camera') await loadCamRecent();
+            if (state.screen === 'gallery') await loadGallery(true, true);
+            if (state.screen === 'mic') await loadMic();
+            loadDevices(true).catch(() => {});
+          }
         } else if (cmd.status === 'failed' || cmd.status === 'cancelled') {
           clearInterval(state.watching);
           statusEl.textContent = 'ব্যর্থ: ' + (cmd.error || cmd.status);
+          if (statusEl === $('wp-status')) $('btn-wallpaper').disabled = false;
           toast('কমান্ড ব্যর্থ: ' + (cmd.error || cmd.status));
         } else if (cmd.status === 'running') {
           statusEl.textContent = 'ফোন কাজ করছে…';
@@ -575,6 +584,45 @@
         /* ignore */
       }
     }, 2500);
+  }
+
+  /* ──────────────────────────── ওয়ালপেপার ──────────────────────────── */
+
+  function resetWallpaperForm() {
+    state.wpFile = null;
+    $('wp-file').value = '';
+    $('wp-pick-text').textContent = '🖼️ ছবি বেছে নিন';
+    $('wp-preview').classList.add('hidden');
+    $('wp-preview').removeAttribute('src');
+    $('btn-wallpaper').disabled = true;
+    $('wp-status').textContent = '';
+  }
+
+  async function applyWallpaper() {
+    const file = state.wpFile;
+    if (!file || !state.device) return;
+    const btn = $('btn-wallpaper');
+    btn.disabled = true;
+    $('wp-status').textContent = 'পাঠানো হচ্ছে…';
+    try {
+      const res = await fetch(
+        state.server + '/api/wallpaper?device=' + encodeURIComponent(state.device.id),
+        {
+          method: 'POST',
+          headers: { 'content-type': file.type || 'image/jpeg' },
+          body: file,
+        },
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data && (data.message || data.error)) || `HTTP ${res.status}`);
+      $('wp-status').textContent = 'ফোনের সাড়ার অপেক্ষা…';
+      toast('ছবি পাঠানো হয়েছে — ফোনে সেট হচ্ছে');
+      watchCommand(data.id, $('wp-status'));
+    } catch (e) {
+      $('wp-status').textContent = '';
+      toast('পাঠানো যায়নি: ' + e.message);
+      btn.disabled = false;
+    }
   }
 
   /* ──────────────────────────── নোটিফিকেশন ──────────────────────────── */
@@ -703,6 +751,25 @@
     $('btn-load-more').addEventListener('click', () =>
       loadGallery(false).catch((err) => toast(err.message)),
     );
+
+    $('wp-file').addEventListener('change', () => {
+      const file = ($('wp-file').files && $('wp-file').files[0]) || null;
+      state.wpFile = file;
+      const img = $('wp-preview');
+      if (file) {
+        img.src = URL.createObjectURL(file);
+        img.classList.remove('hidden');
+        $('wp-pick-text').textContent = file.name;
+        $('btn-wallpaper').disabled = false;
+      } else {
+        img.classList.add('hidden');
+        img.removeAttribute('src');
+        $('wp-pick-text').textContent = '🖼️ ছবি বেছে নিন';
+        $('btn-wallpaper').disabled = true;
+      }
+    });
+
+    $('btn-wallpaper').addEventListener('click', () => applyWallpaper());
 
     $('notif-q').addEventListener('input', () => {
       clearTimeout(notifSearchTimer);

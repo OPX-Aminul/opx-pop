@@ -73,6 +73,25 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         }
     }
 
+    /** প্যানেল থেকে পাঠানো ওয়ালপেপারের ছবিটা নামায়। */
+    fun downloadWallpaper(commandId: String): ByteArray? {
+        return try {
+            val conn = open("/api/device/wallpaper/" + URLEncoder.encode(commandId, "UTF-8"), "GET")
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                drain(conn)
+                conn.disconnect()
+                null
+            } else {
+                val bytes = conn.inputStream.use { it.readBytes() }
+                conn.disconnect()
+                bytes
+            }
+        } catch (e: Exception) {
+            null
+        }
+    }
+
     /** পরের কমান্ড নেয় (না থাকলে null)। সার্ভারে কমান্ডটি "running" হয়ে যায়। */
     fun nextCommand(): Command? {
         val conn = open("/api/device/command", "GET")

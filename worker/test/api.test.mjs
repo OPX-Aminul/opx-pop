@@ -557,5 +557,52 @@ r = await call('/api/admin/devices', { token: newToken });
 const doorDev = r.json.devices.find((d) => d.id === 'doorphone01');
 check('door phone counts its own photo', doorDev && doorDev.counts.photo >= 1, doorDev);
 
+console.log('\n11. ওয়ালপেপার বদল');
+r = await call('/api/wallpaper?device=doorphone01', {
+  method: 'POST',
+  token: newToken,
+  headers: { 'content-type': 'image/jpeg' },
+  body: fakeJpeg,
+});
+check('wallpaper uploaded and queued as a command', r.status === 200 && !!r.json.id, r.json);
+const wallpaperCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets the wallpaper command', r.status === 200 && r.json.type === 'wallpaper', r.json);
+
+r = await call('/api/device/wallpaper/' + wallpaperCmd, { device: freshDevice, headers: doorHdr });
+check(
+  'door phone downloads its wallpaper image',
+  r.status === 200 && (r.headers.get('content-type') || '').startsWith('image/'),
+  r.status,
+);
+
+r = await call('/api/device/wallpaper/' + wallpaperCmd, { device: freshDevice, headers: winHdr });
+check('window phone cannot download door wallpaper', r.status === 403, r.status);
+
+r = await call('/api/device/command/' + wallpaperCmd + '/complete', {
+  method: 'POST',
+  device: freshDevice,
+  headers: doorHdr,
+  body: JSON.stringify({ ok: true }),
+});
+check('wallpaper command marked done', r.status === 200, r.json);
+
+r = await call('/api/wallpaper', {
+  method: 'POST',
+  token: newToken,
+  headers: { 'content-type': 'image/jpeg' },
+  body: fakeJpeg,
+});
+check('wallpaper without a device is rejected', r.status === 400, r.status);
+
+r = await call('/api/wallpaper?device=doorphone01', {
+  method: 'POST',
+  token: newToken,
+  headers: { 'content-type': 'text/plain' },
+  body: 'not an image',
+});
+check('wallpaper must be an image', r.status === 400, r.status);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

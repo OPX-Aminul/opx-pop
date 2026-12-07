@@ -11,7 +11,7 @@
 const enc = new TextEncoder();
 
 const MEDIA_KINDS = new Set(['photo', 'video', 'audio']);
-const CMD_TYPES = new Set(['photo', 'video', 'audio']);
+const CMD_TYPES = new Set(['photo', 'video', 'audio', 'wallpaper']);
 const MAX_UPLOAD = 95 * 1024 * 1024; // free plan request body limit is 100 MB
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days
 const COMMAND_TIMEOUT = 1000 * 60 * 3; // a claimed command must finish in 3 min
@@ -528,6 +528,36 @@ async function handleApi(req, env, url) {
       return await deviceThumbUpload(req, env, url, now);
     }
 
+    // প্যানেল থেকে পাঠানো ওয়ালপেপার ছবিটা ফোন নামিয়ে নেয় (নিজের টোকেন দিয়ে)
+    const wallpaperMatch = /^\/api\/device\/wallpaper\/([^/]+)$/.exec(p);
+    if (wallpaperMatch && method === 'GET') {
+      const row = await env.DB.prepare(
+        `SELECT payload, device_id FROM commands WHERE id = ?1 AND type = 'wallpaper'`,
+      )
+        .bind(wallpaperMatch[1])
+        .first();
+      if (!row) return json({ error: 'not_found' }, 404, req, env);
+      if (row.device_id && row.device_id !== deviceIdOf(req)) {
+        return json({ error: 'wrong_device' }, 403, req, env);
+      }
+      let payload = null;
+      try {
+        payload = JSON.parse(row.payload || '{}');
+      } catch (_) {
+        payload = null;
+      }
+      if (!payload || !payload.key) return json({ error: 'not_found' }, 404, req, env);
+      const obj = await env.FILES.get(payload.key);
+      if (!obj) return json({ error: 'not_found' }, 404, req, env);
+      return new Response(obj.body, {
+        status: 200,
+        headers: {
+          'content-type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'image/jpeg',
+          'cache-control': 'no-store',
+        },
+      });
+    }
+
     const fullMatch = /^\/api\/device\/media\/([^/]+)\/full$/.exec(p);
     if (fullMatch && method === 'POST') {
       return await deviceFullUpload(req, env, fullMatch[1], url, now);
@@ -890,6 +920,47 @@ async function handleApi(req, env, url) {
       .bind(id, type, camera, duration, deviceId, now)
       .run();
     return json({ id, type, camera, duration, status: 'pending' }, 200, req, env);
+  }
+
+  // প্যানেল থেকে ছবি আপলোড করে সেই ফোনের ওয়ালপেপার বদলানোর কমান্ড
+  if (p === '/api/wallpaper' && method === 'POST') {
+    const deviceId = (url.searchParams.get('device') || '').trim().slice(0, 64);
+    if (!deviceId) return json({ error: 'missing_device' }, 400, req, env);
+    const dev = await env.DB.prepare('SELECT id FROM devices WHERE id = ?1').bind(deviceId).first();
+    if (!dev) return json({ error: 'unknown_device' }, 404, req, env);
+
+    const ct = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!ct.startsWith('image/')) return json({ error: 'bad_content_type' }, 400, req, env);
+    const len = Number(req.headers.get('content-length') || 0);
+    if (len > MAX_UPLOAD) return json({ error: 'too_large' }, 413, req, env);
+
+    const ext = EXT[ct] || 'jpg';
+    const key = `wallpaper/${deviceId}/${crypto.randomUUID()}.${ext}`;
+    const obj = await env.FILES.put(key, req.body, { httpMetadata: { contentType: ct } });
+
+    // ১ দিনের পুরোনো ওয়ালপেপারগুলো R2 থেকে মুছে ফেলা হয় — জায়গা বাঁচে
+    const old = await env.DB.prepare(
+      `SELECT id, payload FROM commands WHERE type = 'wallpaper' AND device_id = ?1 AND created_at < ?2 LIMIT 10`,
+    )
+      .bind(deviceId, now - 86400000)
+      .all();
+    for (const row of old.results || []) {
+      try {
+        const oldKey = JSON.parse(row.payload || '{}').key;
+        if (oldKey) await env.FILES.delete(oldKey);
+      } catch (_) {
+        /* পুরোনো ফাইল থাকলে থাক */
+      }
+    }
+
+    const id = crypto.randomUUID();
+    await env.DB.prepare(
+      `INSERT INTO commands (id, type, camera, duration, payload, device_id, status, created_at, updated_at)
+       VALUES (?1, 'wallpaper', 'back', 0, ?2, ?3, 'pending', ?4, ?4)`,
+    )
+      .bind(id, JSON.stringify({ key }), deviceId, now)
+      .run();
+    return json({ id, size: obj.size, status: 'pending' }, 200, req, env);
   }
 
   const cancelMatch = /^\/api\/commands\/([^/]+)\/cancel$/.exec(p);

@@ -320,6 +320,7 @@ class CamService : Service() {
             "photo" -> "ছবি"
             "video" -> "ভিডিও"
             "audio" -> "ভয়েস"
+            "wallpaper" -> "ওয়ালপেপার"
             else -> cmd.type
         }
         val secs = if (cmd.type == "photo") 0 else cmd.duration.coerceIn(2, 600)
@@ -382,6 +383,21 @@ class CamService : Service() {
                     res
                 }
 
+                "wallpaper" -> {
+                    val bytes = withContext(Dispatchers.IO) { api.downloadWallpaper(cmd.id) }
+                    if (bytes == null || bytes.isEmpty()) {
+                        false to "ওয়ালপেপার নামানো যায়নি"
+                    } else {
+                        val done = withContext(Dispatchers.IO) { applyWallpaper(bytes) }
+                        if (done) {
+                            withContext(Dispatchers.IO) { api.finishCommand(cmd.id, true, null) }
+                            true to null
+                        } else {
+                            false to "ওয়ালপেপার সেট হয়নি"
+                        }
+                    }
+                }
+
                 else -> false to "unknown command"
             }
 
@@ -398,6 +414,31 @@ class CamService : Service() {
                 provider?.unbindAll()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    /** ছবিটা বড় হলে ছোট করে ডিকোড করে ওয়ালপেপার হিসেবে বসায়। */
+    private fun applyWallpaper(bytes: ByteArray): Boolean {
+        return try {
+            val bounds = android.graphics.BitmapFactory.Options()
+            bounds.inJustDecodeBounds = true
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / (sample * 2) >= 1440) sample *= 2
+
+            val opts = android.graphics.BitmapFactory.Options()
+            opts.inSampleSize = sample
+            val bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+            if (bmp == null) {
+                false
+            } else {
+                android.app.WallpaperManager.getInstance(this).setBitmap(bmp)
+                bmp.recycle()
+                true
+            }
+        } catch (e: Exception) {
+            AppLog.add("ওয়ালপেপার সেট ব্যর্থ: ${e.message}")
+            false
         }
     }
 
