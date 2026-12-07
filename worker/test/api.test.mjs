@@ -150,6 +150,43 @@ console.log('\n1. setup & auth');
 let r = await call('/api/health');
 check('health ok, setup=false', r.status === 200 && r.json.ok === true && r.json.setup === false, r.json);
 
+// এই টেস্টটা একেবারে ফাঁকা ডাটাবেসে শুরু হয় — প্রথম /api রিকোয়েস্টেই
+// Worker নিজে সব টেবিল, কলাম আর ইনডেক্স বানিয়ে নিয়েছে কি না সেটা দেখা হচ্ছে।
+const tableColumns = (t) => env.DB.db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+const expectedSchema = {
+  media: [
+    'id', 'kind', 'mime', 'size', 'duration', 'camera', 'source', 'name', 'thumb_key',
+    'device_media_id', 'file_status', 'full_at', 'r2_key', 'device_id', 'created_at',
+  ],
+  commands: [
+    'id', 'type', 'camera', 'duration', 'payload', 'device_id', 'status', 'error',
+    'created_at', 'updated_at',
+  ],
+  devices: ['id', 'label', 'info', 'last_seen'],
+  notifications: ['id', 'package', 'app_label', 'title', 'body', 'posted_at', 'device_id', 'created_at'],
+  settings: ['key', 'value'],
+};
+const missingSchema = [];
+for (const [table, cols] of Object.entries(expectedSchema)) {
+  const have = tableColumns(table);
+  if (!have.length) {
+    missingSchema.push(table + ' (টেবিল নেই)');
+    continue;
+  }
+  for (const c of cols) if (!have.includes(c)) missingSchema.push(`${table}.${c}`);
+}
+check('ফাঁকা D1-এ সব টেবিল ও কলাম নিজে থেকেই তৈরি', missingSchema.length === 0, missingSchema);
+
+const indexNames = env.DB.db
+  .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'")
+  .all()
+  .map((r) => r.name);
+check(
+  'মাল্টি-ডিভাইসের ইনডেক্সগুলোও তৈরি',
+  ['media_device', 'commands_device', 'notifications_device'].every((i) => indexNames.includes(i)),
+  indexNames,
+);
+
 r = await call('/api/setup', { method: 'POST', body: JSON.stringify({ password: '123' }) });
 check('short password rejected', r.status === 400, r.json);
 
