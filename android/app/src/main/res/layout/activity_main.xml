@@ -197,6 +197,24 @@
             android:textSize="11sp" />
 
         <Button
+            android:id="@+id/btn_admin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#3A1D22"
+            android:text="🔒 চুরি-সুরক্ষা চালু করুন (অ্যাপ ডিলিট বন্ধ)"
+            android:textColor="#FFC9C9"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="একবার অনুমতি দিলে ফোন থেকে সাধারণভাবে অ্যাপটা ডিলিট করা যাবে না — আগে সেটিংসে গিয়ে অ্যাডমিন বন্ধ করতে হবে, আর তখনই প্যানেলে খবর চলে যাবে। (ফ্যাক্টরি রিসেট করলে অবশ্য সব অ্যাপ মুছে যায় — সেটা কোনো অ্যাপই আটকাতে পারে না।)"
+            android:textColor="#6F8296"
+            android:textSize="11sp" />
+
+        <Button
             android:id="@+id/btn_gallery_sync"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

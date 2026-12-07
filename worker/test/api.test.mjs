@@ -923,5 +923,50 @@ check(
 r = await call('/api/directory?device=windowphone2', { token: newToken });
 check('other phone has no clipboard/apps', !r.json.clipboard && r.json.apps.length === 0, r.json);
 
+console.log('\n17. চুরি-সুরক্ষা (ডিভাইস অ্যাডমিন)');
+
+r = await call('/api/device/heartbeat', {
+  method: 'POST',
+  device: freshDevice,
+  headers: doorHdr,
+  body: JSON.stringify({ label: 'দরজার ফোন', admin: true }),
+});
+check('heartbeat with admin ok', r.status === 200, r.json);
+
+r = await call('/api/admin/devices', { token: newToken });
+let door = (r.json.devices || []).find((d) => d.id === 'doorphone01');
+check('panel sees admin on', door && door.admin === true && !door.lastEvent, door);
+
+r = await call('/api/device/alert', {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/json' },
+  body: JSON.stringify({ event: 'admin_off', lat: 23.8, lng: 90.41, accuracy: 20 }),
+});
+check('admin_off alert accepted', r.status === 200, r.json);
+
+r = await call('/api/admin/devices', { token: newToken });
+door = (r.json.devices || []).find((d) => d.id === 'doorphone01');
+check('panel shows admin off alert', door.lastEvent === 'admin_off' && door.lastEventAt > 0, door);
+
+r = await call('/api/directory?device=doorphone01', { token: newToken });
+check('alert location saved', Math.abs(r.json.location.lat - 23.8) < 0.001, r.json.location);
+
+r = await call('/api/device/alert', {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/json' },
+  body: JSON.stringify({ event: 'something_else' }),
+});
+check('unknown alert rejected', r.status === 400, r.status);
+
+r = await call('/api/admin/devices', { token: newToken });
+const windowDev = (r.json.devices || []).find((d) => d.id === 'windowphone2');
+check(
+  'other phone unaffected',
+  windowDev && windowDev.admin === false && !windowDev.lastEvent,
+  windowDev,
+);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

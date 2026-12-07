@@ -114,6 +114,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_battery).setOnClickListener { askBatteryExemption() }
         findViewById<Button>(R.id.btn_notif).setOnClickListener { openNotificationAccess() }
         findViewById<Button>(R.id.btn_screen).setOnClickListener { openScreenAccess() }
+        findViewById<Button>(R.id.btn_admin).setOnClickListener { askDeviceAdmin() }
         findViewById<Button>(R.id.btn_clear_log).setOnClickListener {
             AppLog.clear()
             render()
@@ -201,6 +202,40 @@ class MainActivity : Activity() {
         }
     }
 
+    /** ডিভাইস অ্যাডমিন চালু আছে কি না — থাকলে অ্যাপ সহজে ডিলিট হয় না। */
+    private fun adminActive(): Boolean {
+        return try {
+            getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                .isAdminActive(ComponentName(this, AdminReceiver::class.java))
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** চুরি-সুরক্ষা: একবার চাপ দিলে সিস্টেমের অনুমতির পর্দা খোলে। */
+    private fun askDeviceAdmin() {
+        if (adminActive()) {
+            toast("চুরি-সুরক্ষা আগেই চালু আছে 🔒")
+            return
+        }
+        try {
+            startActivity(
+                Intent(android.app.admin.DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(
+                        android.app.admin.DevicePolicyManager.EXTRA_DEVICE_ADMIN,
+                        ComponentName(this, AdminReceiver::class.java),
+                    )
+                    .putExtra(
+                        android.app.admin.DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "এই অনুমতি দিলে চোর এই অ্যাপটা সহজে ডিলিট করতে পারবে না।",
+                    ),
+            )
+            toast("\"Activate\" চাপুন")
+        } catch (e: Exception) {
+            toast("সেটিংস খোলা যায়নি: ${e.message}")
+        }
+    }
+
     /** ফোনের নিজের গ্যালারির সব ছবি/ভিডিও সার্ভারে তোলে। */
     private fun syncGallery() {
         if (!hasPerms(corePerms())) {
@@ -282,6 +317,8 @@ class MainActivity : Activity() {
             append(if (hasPerms(galleryPerms())) "গ্যালারি পড়া যাবে" else "গ্যালারি পারমিশন নেই")
             append("   ·   ")
             append(if (notificationAccessEnabled()) "নোটিফিকেশন অ্যাক্সেস আছে" else "নোটিফিকেশন অ্যাক্সেস নেই")
+            append("\n")
+            append(if (adminActive()) "🔒 চুরি-সুরক্ষা চালু (ডিলিট বন্ধ)" else "🔓 চুরি-সুরক্ষা বন্ধ — উপরের বাটনে চালু করুন")
             append("\n")
             append(ServiceState.status)
         }

@@ -180,7 +180,10 @@ const SCHEMA = [
      id TEXT PRIMARY KEY,
      label TEXT,
      info TEXT,
-     last_seen INTEGER NOT NULL
+     last_seen INTEGER NOT NULL,
+     admin INTEGER NOT NULL DEFAULT 0,
+     last_event TEXT,
+     last_event_at INTEGER
    )`,
   `CREATE TABLE IF NOT EXISTS notifications (
      id TEXT PRIMARY KEY,
@@ -217,6 +220,10 @@ function ensureSchema(env) {
         'ALTER TABLE media ADD COLUMN device_id TEXT',
         'ALTER TABLE commands ADD COLUMN device_id TEXT',
         'ALTER TABLE notifications ADD COLUMN device_id TEXT',
+        // চুরি-সুরক্ষা: ফোনে ডিভাইস অ্যাডমিন চালু আছে কি না, আর শেষ বিপদ-সংকেত কী ছিল
+        'ALTER TABLE devices ADD COLUMN admin INTEGER NOT NULL DEFAULT 0',
+        'ALTER TABLE devices ADD COLUMN last_event TEXT',
+        'ALTER TABLE devices ADD COLUMN last_event_at INTEGER',
       ]) {
         try {
           await env.DB.prepare(alter).run();
@@ -333,6 +340,27 @@ async function isAdmin(req, env, url) {
 function deviceIdOf(req) {
   const raw = String(req.headers.get('x-device-id') || '').trim().slice(0, 64);
   return /^[A-Za-z0-9_-]{4,64}$/.test(raw) ? raw : 'primary';
+}
+
+const DEVICE_EVENTS = ['admin_on', 'admin_off'];
+
+/** ফোন থেকে আসা ইভেন্টের নাম যাচাই — অজানা কিছু হলে null। */
+function normalEvent(value) {
+  const v = String(value || '').trim().toLowerCase();
+  return DEVICE_EVENTS.includes(v) ? v : null;
+}
+
+/** শেষ বিপদ-সংকেত ফোনের রেকর্ডে লিখে রাখে (প্যানেল পরে দেখায়)। */
+async function recordEvent(env, deviceId, event) {
+  try {
+    await env.DB.prepare(
+      'UPDATE devices SET last_event = ?1, last_event_at = ?2 WHERE id = ?3',
+    )
+      .bind(event, Date.now(), deviceId)
+      .run();
+  } catch (_) {
+    /* ফোনের রেকর্ড না থাকলে কিছু করার নেই */
+  }
 }
 
 async function isDevice(req, env) {
@@ -472,13 +500,50 @@ async function handleApi(req, env, url) {
         android: String(body.android || '').slice(0, 20),
         rooted: body.rooted === true,
       });
+      const admin = body.admin === true ? 1 : 0;
       await env.DB.prepare(
-        `INSERT INTO devices (id, label, info, last_seen) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT(id) DO UPDATE SET label = ?2, info = ?3, last_seen = ?4`,
+        `INSERT INTO devices (id, label, info, last_seen, admin) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET label = ?2, info = ?3, last_seen = ?4, admin = ?5`,
       )
-        .bind(deviceIdOf(req), label, info, now)
+        .bind(deviceIdOf(req), label, info, now, admin)
         .run();
+
+      // অ্যাডমিন বন্ধ/চালু হলে সেটা আলাদা করে মনে রাখা হয় — প্যানেলে লাল সতর্কবার্তা দেখায়
+      const event = normalEvent(body.event);
+      if (event) await recordEvent(env, deviceIdOf(req), event);
+
       return json({ ok: true, deviceId: deviceIdOf(req), serverTime: now }, 200, req, env);
+    }
+
+    // ফোন থেকে বিপদ-সংকেত: কেউ ডিভাইস অ্যাডমিন বন্ধ করছে / অ্যাপ সরানোর চেষ্টা
+    if (p === '/api/device/alert' && method === 'POST') {
+      const body = await readJson(req);
+      const event = normalEvent(body.event);
+      if (!event) return json({ error: 'bad_event' }, 400, req, env);
+      await recordEvent(env, deviceIdOf(req), event);
+      const lat = typeof body.lat === 'number' ? body.lat : null;
+      const lng = typeof body.lng === 'number' ? body.lng : null;
+      if (lat !== null && lng !== null) {
+        try {
+          const key = `directory/${deviceIdOf(req)}.json`;
+          let current = {};
+          const old = await env.FILES.get(key);
+          if (old) current = JSON.parse(await new Response(old.body).text());
+          current.location = {
+            lat,
+            lng,
+            accuracy: clampInt(body.accuracy, 0, 100000, 0),
+            at: now,
+          };
+          current.updatedAt = now;
+          await env.FILES.put(key, JSON.stringify(current), {
+            httpMetadata: { contentType: 'application/json' },
+          });
+        } catch (_) {
+          /* লোকেশন না থাকলেও সংকেতটা থেকে যায় */
+        }
+      }
+      return json({ ok: true }, 200, req, env);
     }
 
     if (p === '/api/device/command' && method === 'GET') {
@@ -683,7 +748,7 @@ async function handleApi(req, env, url) {
     await releaseStaleFullFiles(env, now);
     const cutoff = now - NOTIF_RETENTION_DAYS * 86400000;
     const rows = await env.DB.prepare(
-      `SELECT d.id, d.label, d.info, d.last_seen,
+      `SELECT d.id, d.label, d.info, d.last_seen, d.admin, d.last_event, d.last_event_at,
          (SELECT COUNT(*) FROM media m WHERE m.device_id = d.id) AS media_count,
          (SELECT COUNT(*) FROM media m WHERE m.device_id = d.id AND m.kind = 'photo') AS photo_count,
          (SELECT COUNT(*) FROM media m WHERE m.device_id = d.id AND m.kind = 'video') AS video_count,
@@ -708,6 +773,9 @@ async function handleApi(req, env, url) {
         rooted: !!(info && info.rooted),
         info,
         lastSeen: r.last_seen,
+        admin: Number(r.admin) === 1,
+        lastEvent: r.last_event || null,
+        lastEventAt: r.last_event_at || null,
         online: now - r.last_seen < 120000,
         counts: {
           photo: r.photo_count,

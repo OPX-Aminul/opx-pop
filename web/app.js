@@ -188,6 +188,14 @@
             <span>${d.online ? 'অনলাইন' : 'অফলাইন'} · ${esc(fmtAgo(d.lastSeen))}</span>
             <span class="dc-model">${esc(d.model || '')}</span>
           </div>
+          <div class="dc-guard${d.admin ? ' on' : ''}">${
+            d.admin ? '🔒 চুরি-সুরক্ষা চালু — অ্যাপ ডিলিট বন্ধ' : '🔓 চুরি-সুরক্ষা নেই'
+          }</div>
+          ${
+            d.lastEvent === 'admin_off' && d.lastEventAt
+              ? `<div class="dc-alert">⚠️ কেউ অ্যাডমিন বন্ধ করেছে · ${esc(fmtAgo(d.lastEventAt))}</div>`
+              : ''
+          }
           <button class="dc-open" data-id="${esc(d.id)}">Open</button>
         </div>`;
       })

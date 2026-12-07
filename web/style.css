@@ -550,6 +550,18 @@ button.dir-call {
 }
 button.dir-call:hover { background: var(--panel-2); }
 
+/* চুরি-সুরক্ষা (ডিভাইস অ্যাডমিন) */
+.dc-guard {
+  margin-top: 8px; font-size: 12px; color: #d9a441;
+  border-top: 1px solid var(--line); padding-top: 8px;
+}
+.dc-guard.on { color: #6ee7a0; }
+.dc-alert {
+  margin-top: 6px; font-size: 12px; color: #ffb4b4;
+  background: #2a1416; border: 1px solid #5a2a2f;
+  border-radius: 8px; padding: 6px 8px;
+}
+
 /* ক্লিপবোর্ড */
 .clip-text {
   font-size: 14px; line-height: 1.55; white-space: pre-wrap;

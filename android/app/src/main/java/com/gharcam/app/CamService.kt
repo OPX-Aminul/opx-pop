@@ -89,6 +89,22 @@ class CamService : Service() {
         notifManager = getSystemService(NotificationManager::class.java)
         createChannel()
         lifecycleOwner.toResumed()
+        lockUninstallIfOwner()
+    }
+
+    /**
+     * ডিভাইস ওনার হিসেবে সেট করা থাকলে (ফ্যাক্টরি রিসেটের পর একবার ADB/QR দিয়ে)
+     * অ্যাপের আনইনস্টল একেবারে বন্ধ করা যায়। সাধারণ ইনস্টলে কিছু হয় না।
+     */
+    private fun lockUninstallIfOwner() {
+        try {
+            val dpm = getSystemService(android.app.admin.DevicePolicyManager::class.java) ?: return
+            if (!dpm.isDeviceOwnerApp(packageName)) return
+            dpm.setUninstallBlocked(android.content.ComponentName(this, AdminReceiver::class.java), packageName, true)
+            AppLog.add("ডিভাইস ওনার — অ্যাপ ডিলিট একেবারে বন্ধ 🔒")
+        } catch (e: Exception) {
+            AppLog.add("আনইনস্টল লক করা যায়নি: ${e.message}")
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null

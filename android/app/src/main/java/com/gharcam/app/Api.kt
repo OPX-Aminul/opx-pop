@@ -1,5 +1,6 @@
 package com.gharcam.app
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -58,8 +59,55 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
                 .put("battery", batteryLevel())
                 .put("network", networkType())
                 .put("app", "1.0")
+                .put("admin", isAdminActive())
                 .toString()
             conn.outputStream.use { it.write(body.toByteArray()) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.close()
+                true
+            } else {
+                drain(conn)
+                false
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** ফোনে ডিভাইস অ্যাডমিন চালু আছে কি না (থাকলে অ্যাপ সহজে আনইনস্টল হয় না)। */
+    fun isAdminActive(): Boolean {
+        return try {
+            val dpm = ctx.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+            dpm?.isAdminActive(ComponentName(ctx, AdminReceiver::class.java)) == true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /**
+     * বিপদ-সংকেত + শেষ জানা লোকেশন সার্ভারে পাঠায় (অ্যাডমিন বন্ধ হলে)।
+     * ফোন চুরি হলে লোকেশনটা সবচেয়ে দামি তথ্য।
+     */
+    fun alert(event: String): Boolean {
+        return try {
+            val conn = open("/api/device/alert", "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            val body = JSONObject().put("event", event)
+            val loc = try {
+                PhoneData.lastKnownLocation(ctx)
+            } catch (e: Exception) {
+                null
+            }
+            if (loc != null) {
+                body.put("lat", loc.latitude)
+                    .put("lng", loc.longitude)
+                    .put("accuracy", Math.round(loc.accuracy).toInt())
+            }
+            val bytes = body.toString().toByteArray()
+            conn.setFixedLengthStreamingMode(bytes.size)
+            conn.outputStream.use { it.write(bytes) }
             val code = conn.responseCode
             if (code in 200..299) {
                 conn.inputStream?.close()
