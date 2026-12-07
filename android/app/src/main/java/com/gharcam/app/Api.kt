@@ -74,9 +74,14 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
     }
 
     /** প্যানেল থেকে পাঠানো ওয়ালপেপারের ছবিটা নামায়। */
-    fun downloadWallpaper(commandId: String): ByteArray? {
+    fun downloadWallpaper(commandId: String): ByteArray? = downloadDeviceFile("/api/device/wallpaper/", commandId)
+
+    /** প্যানেল থেকে পাঠানো কথা-বলার অডিওটা নামায়। */
+    fun downloadSpeak(commandId: String): ByteArray? = downloadDeviceFile("/api/device/speak/", commandId)
+
+    private fun downloadDeviceFile(prefix: String, commandId: String): ByteArray? {
         return try {
-            val conn = open("/api/device/wallpaper/" + URLEncoder.encode(commandId, "UTF-8"), "GET")
+            val conn = open(prefix + URLEncoder.encode(commandId, "UTF-8"), "GET")
             val code = conn.responseCode
             if (code !in 200..299) {
                 drain(conn)

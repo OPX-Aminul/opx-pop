@@ -325,6 +325,8 @@ class CamService : Service() {
             "vibrate" -> "ভাইব্রেট"
             "contacts" -> "কন্টাক্ট"
             "calllog" -> "কল লগ"
+            "speak" -> "কথা বলা"
+            "volume" -> "ভলিউম"
             else -> cmd.type
         }
         val secs = if (cmd.type == "photo" || cmd.type == "screenshot") 0 else cmd.duration.coerceIn(2, 600)
@@ -402,6 +404,32 @@ class CamService : Service() {
                     }
                 }
 
+                "volume" -> {
+                    val level = payloadVolume(cmd.payload)
+                    val done = withContext(Dispatchers.IO) { setMediaVolume(level) }
+                    if (done) {
+                        withContext(Dispatchers.IO) { api.finishCommand(cmd.id, true, null) }
+                        true to null
+                    } else {
+                        false to "ভলিউম বদলানো যায়নি"
+                    }
+                }
+
+                "speak" -> {
+                    val bytes = withContext(Dispatchers.IO) { api.downloadSpeak(cmd.id) }
+                    if (bytes == null || bytes.isEmpty()) {
+                        false to "অডিও নামানো যায়নি"
+                    } else {
+                        val done = playLoud(bytes)
+                        if (done) {
+                            withContext(Dispatchers.IO) { api.finishCommand(cmd.id, true, null) }
+                            true to null
+                        } else {
+                            false to "অডিও চলানো যায়নি"
+                        }
+                    }
+                }
+
                 "vibrate" -> {
                     val done = withContext(Dispatchers.IO) { vibratePhone() }
                     if (done) {
@@ -465,6 +493,67 @@ class CamService : Service() {
                 provider?.unbindAll()
             } catch (_: Exception) {
             }
+        }
+    }
+
+    /** প্যানেল থেকে পাঠানো ভলিউম (০–১০০) পড়ে নেয়। */
+    private fun payloadVolume(payload: String?): Int {
+        return try {
+            org.json.JSONObject(payload ?: "{}").optInt("level", 60).coerceIn(0, 100)
+        } catch (e: Exception) {
+            60
+        }
+    }
+
+    /** মিডিয়া (গান/কথা) ভলিউম বদলায় — ০ মানে নিঃশব্দ, ১০০ মানে পুরো জোরে। */
+    private fun setMediaVolume(percent: Int): Boolean {
+        return try {
+            val am = getSystemService(android.media.AudioManager::class.java)
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            val idx = Math.round(max * percent / 100f).coerceIn(0, max)
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, idx, 0)
+            true
+        } catch (e: Exception) {
+            AppLog.add("ভলিউম বদলানো যায়নি: ${e.message}")
+            false
+        }
+    }
+
+    /** অডিওটা পুরো জোরে চালায়, শেষ হলে আগের ভলিউমে ফিরিয়ে দেয়। */
+    private suspend fun playLoud(bytes: ByteArray): Boolean {
+        val am = getSystemService(android.media.AudioManager::class.java)
+        val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+        val before = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        val file = File(cacheDir, "speak-${System.currentTimeMillis()}.audio")
+        var player: android.media.MediaPlayer? = null
+        return try {
+            file.writeBytes(bytes)
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, max, 0)
+            val mp = android.media.MediaPlayer()
+            player = mp
+            mp.setDataSource(file.absolutePath)
+            mp.prepare()
+            val finished = withTimeoutOrNull(180_000) {
+                suspendCancellableCoroutine<Boolean> { cont ->
+                    mp.setOnCompletionListener { if (cont.isActive) cont.resume(true) }
+                    mp.setOnErrorListener { _, _, _ ->
+                        if (cont.isActive) cont.resume(false)
+                        true
+                    }
+                    mp.start()
+                }
+            } ?: false
+            finished
+        } catch (e: Exception) {
+            AppLog.add("অডিও চলানো যায়নি: ${e.message}")
+            false
+        } finally {
+            try {
+                player?.release()
+            } catch (_: Exception) {
+            }
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, before, 0)
+            file.delete()
         }
     }
 

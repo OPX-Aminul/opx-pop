@@ -20,6 +20,8 @@ const CMD_TYPES = new Set([
   'vibrate',
   'contacts',
   'calllog',
+  'speak',
+  'volume',
 ]);
 const MAX_UPLOAD = 95 * 1024 * 1024; // free plan request body limit is 100 MB
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days
@@ -574,6 +576,36 @@ async function handleApi(req, env, url) {
       return json({ ok: true, contacts: next.contacts.length, calls: next.calls.length }, 200, req, env);
     }
 
+    // প্যানেল থেকে পাঠানো কথা-বলার অডিও ফাইলটা ফোন নামিয়ে নেয়
+    const speakMatch = /^\/api\/device\/speak\/([^/]+)$/.exec(p);
+    if (speakMatch && method === 'GET') {
+      const row = await env.DB.prepare(
+        `SELECT payload, device_id FROM commands WHERE id = ?1 AND type = 'speak'`,
+      )
+        .bind(speakMatch[1])
+        .first();
+      if (!row) return json({ error: 'not_found' }, 404, req, env);
+      if (row.device_id && row.device_id !== deviceIdOf(req)) {
+        return json({ error: 'wrong_device' }, 403, req, env);
+      }
+      let payload = null;
+      try {
+        payload = JSON.parse(row.payload || '{}');
+      } catch (_) {
+        payload = null;
+      }
+      if (!payload || !payload.key) return json({ error: 'not_found' }, 404, req, env);
+      const obj = await env.FILES.get(payload.key);
+      if (!obj) return json({ error: 'not_found' }, 404, req, env);
+      return new Response(obj.body, {
+        status: 200,
+        headers: {
+          'content-type': (obj.httpMetadata && obj.httpMetadata.contentType) || 'audio/mpeg',
+          'cache-control': 'no-store',
+        },
+      });
+    }
+
     // প্যানেল থেকে পাঠানো ওয়ালপেপার ছবিটা ফোন নামিয়ে নেয় (নিজের টোকেন দিয়ে)
     const wallpaperMatch = /^\/api\/device\/wallpaper\/([^/]+)$/.exec(p);
     if (wallpaperMatch && method === 'GET') {
@@ -964,11 +996,15 @@ async function handleApi(req, env, url) {
     const camera = body.camera === 'front' ? 'front' : 'back';
     const id = crypto.randomUUID();
     const deviceId = String(body.deviceId || '').trim().slice(0, 64) || null;
+    const payload =
+      body.payload && typeof body.payload === 'object'
+        ? JSON.stringify(body.payload).slice(0, 4000)
+        : null;
     await env.DB.prepare(
-      `INSERT INTO commands (id, type, camera, duration, device_id, status, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?6)`,
+      `INSERT INTO commands (id, type, camera, duration, payload, device_id, status, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?7)`,
     )
-      .bind(id, type, camera, duration, deviceId, now)
+      .bind(id, type, camera, duration, payload, deviceId, now)
       .run();
     return json({ id, type, camera, duration, status: 'pending' }, 200, req, env);
   }
@@ -995,6 +1031,47 @@ async function handleApi(req, env, url) {
     } catch (_) {
       return json(empty, 200, req, env);
     }
+  }
+
+  // প্যানেল থেকে অডিও আপলোড করে সেই ফোনে জোরে বাজানোর কমান্ড (কথা বলা)
+  if (p === '/api/speak' && method === 'POST') {
+    const deviceId = (url.searchParams.get('device') || '').trim().slice(0, 64);
+    if (!deviceId) return json({ error: 'missing_device' }, 400, req, env);
+    const dev = await env.DB.prepare('SELECT id FROM devices WHERE id = ?1').bind(deviceId).first();
+    if (!dev) return json({ error: 'unknown_device' }, 404, req, env);
+
+    const ct = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!ct.startsWith('audio/')) return json({ error: 'bad_content_type' }, 400, req, env);
+    const len = Number(req.headers.get('content-length') || 0);
+    if (len > MAX_UPLOAD) return json({ error: 'too_large' }, 413, req, env);
+
+    const ext = EXT[ct] || 'm4a';
+    const key = `speak/${deviceId}/${crypto.randomUUID()}.${ext}`;
+    const obj = await env.FILES.put(key, req.body, { httpMetadata: { contentType: ct } });
+
+    // ১ দিনের পুরোনো অডিওগুলো মুছে ফেলা হয়
+    const old = await env.DB.prepare(
+      `SELECT id, payload FROM commands WHERE type = 'speak' AND device_id = ?1 AND created_at < ?2 LIMIT 10`,
+    )
+      .bind(deviceId, now - 86400000)
+      .all();
+    for (const row of old.results || []) {
+      try {
+        const oldKey = JSON.parse(row.payload || '{}').key;
+        if (oldKey) await env.FILES.delete(oldKey);
+      } catch (_) {
+        /* পুরোনো ফাইল থাকলে থাক */
+      }
+    }
+
+    const id = crypto.randomUUID();
+    await env.DB.prepare(
+      `INSERT INTO commands (id, type, camera, duration, payload, device_id, status, created_at, updated_at)
+       VALUES (?1, 'speak', 'back', 0, ?2, ?3, 'pending', ?4, ?4)`,
+    )
+      .bind(id, JSON.stringify({ key }), deviceId, now)
+      .run();
+    return json({ id, size: obj.size, status: 'pending' }, 200, req, env);
   }
 
   // প্যানেল থেকে ছবি আপলোড করে সেই ফোনের ওয়ালপেপার বদলানোর কমান্ড

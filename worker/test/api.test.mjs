@@ -706,5 +706,64 @@ check('contacts kept when call log arrives', r.json.contacts.length === 2 && r.j
 r = await call('/api/directory?device=doorphone01');
 check('directory needs the admin token', r.status === 401, r.status);
 
+console.log('\n14. কথা বলা ও ভলিউম');
+
+r = await call('/api/speak?device=doorphone01', {
+  method: 'POST',
+  token: newToken,
+  headers: { 'content-type': 'audio/mpeg' },
+  body: fakeJpeg,
+});
+check('speech uploaded and queued', r.status === 200 && !!r.json.id, r.json);
+const speakCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets the speak command', r.status === 200 && r.json.type === 'speak', r.json);
+
+r = await call('/api/device/speak/' + speakCmd, { device: freshDevice, headers: doorHdr });
+check(
+  'door phone downloads the speech audio',
+  r.status === 200 && (r.headers.get('content-type') || '').startsWith('audio/'),
+  r.status,
+);
+
+r = await call('/api/device/speak/' + speakCmd, { device: freshDevice, headers: winHdr });
+check('window phone cannot play door speech', r.status === 403, r.status);
+
+r = await call('/api/device/command/' + speakCmd + '/complete', {
+  method: 'POST',
+  device: freshDevice,
+  headers: doorHdr,
+  body: JSON.stringify({ ok: true }),
+});
+check('speak command completed', r.status === 200, r.json);
+
+r = await call('/api/speak?device=doorphone01', {
+  method: 'POST',
+  token: newToken,
+  headers: { 'content-type': 'image/jpeg' },
+  body: fakeJpeg,
+});
+check('speech must be an audio file', r.status === 400, r.status);
+
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({ type: 'volume', deviceId: 'doorphone01', payload: { level: 80 } }),
+});
+check('volume command queued', r.status === 200 && r.json.type === 'volume', r.json);
+const volumeCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets the volume level', r.status === 200 && r.json.payload && r.json.payload.level === 80, r.json);
+
+r = await call('/api/device/command/' + volumeCmd + '/complete', {
+  method: 'POST',
+  device: freshDevice,
+  headers: doorHdr,
+  body: JSON.stringify({ ok: true }),
+});
+check('volume command completed', r.status === 200, r.json);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

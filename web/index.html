@@ -94,6 +94,14 @@
           <span class="ai-ico">📳</span>
           <span class="ai-label">ভাইব্রেট</span>
         </button>
+        <button class="app-icon" data-screen="speak">
+          <span class="ai-ico">🗣️</span>
+          <span class="ai-label">কথা বলা</span>
+        </button>
+        <button class="app-icon" data-screen="volume">
+          <span class="ai-ico">🔊</span>
+          <span class="ai-label">ভলিউম</span>
+        </button>
       </div>
 
       <button id="btn-more" class="more-btn">আরও ফিচার দেখুন</button>
@@ -105,9 +113,7 @@
           <span class="more-item">💬 এসএমএস</span>
           <span class="more-item">📱 অ্যাপ লিস্ট</span>
           <span class="more-item">📋 ক্লিপবোর্ড</span>
-          <span class="more-item">🗣️ কথা বলা</span>
           <span class="more-item">📍 লোকেশন</span>
-          <span class="more-item">🔊 ভলিউম</span>
         </div>
       </div>
     </section>
@@ -292,6 +298,42 @@
       <p class="muted small">চাপ দিলে ফোনটা জোরে কয়েক সেকেন্ড কাঁপবে। ঘরে কেউ ঢুকে পড়লে সাড়া পেয়ে বুঝবে যে বাড়ির লোক টের পেয়েছে।</p>
       <button id="btn-vibrate" class="btn primary wide">📳 ভাইব্রেট করুন</button>
       <p class="muted small">ফোনে ভাইব্রেট সাপোর্ট থাকলে সাথে সাথে কাজ করবে — অনলাইন থাকতে হবে।</p>
+    </section>
+
+    <!-- কথা বলা -->
+    <section id="screen-speak" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>কথা বলা</h2>
+        <span id="spk-status" class="muted small"></span>
+      </div>
+      <p class="muted small">অডিও বেছে নিয়ে "ফোনে চালান" চাপলে ওই ফোনে পুরো জোরে বাজবে — ঘরে কেউ ঢুকে পড়লে ভয় পেয়ে পালাবে। শেষ হলে ফোনের আগের ভলিউমে ফিরে যাবে।</p>
+
+      <label class="file-drop">
+        <input id="spk-file" type="file" accept="audio/*">
+        <span id="spk-pick-text">🗣️ অডিও বেছে নিন</span>
+      </label>
+
+      <audio id="spk-preview" controls class="spk-preview hidden"></audio>
+
+      <button id="btn-speak" class="btn primary wide" disabled>ফোনে চালান</button>
+    </section>
+
+    <!-- ভলিউম -->
+    <section id="screen-volume" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>ভলিউম</h2>
+        <span id="vol-status" class="muted small"></span>
+      </div>
+      <p class="muted small">ফোনের মিডিয়া ভলিউম বদলান — ০ মানে নিঃশব্দ, ১০০ মানে পুরো জোরে। কথা বলার আগে ১০০ করে নিলে সবচেয়ে ভালো শোনা যায়।</p>
+
+      <div class="vol-wrap">
+        <input id="vol-range" type="range" min="0" max="100" step="5" value="100">
+        <span id="vol-value" class="vol-val">100%</span>
+      </div>
+
+      <button id="btn-volume" class="btn primary wide">🔊 ভলিউম সেট করুন</button>
     </section>
 
   </div>

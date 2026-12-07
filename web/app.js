@@ -22,6 +22,7 @@
     notifBaseline: undefined,
     lbItem: null,
     wpFile: null,
+    spkFile: null,
     timer: null,
     watching: null,
   };
@@ -214,6 +215,10 @@
     $('cmd-status').textContent = '';
     $('mic-status').textContent = '';
     resetWallpaperForm();
+    resetSpeechForm();
+    $('vol-range').value = '100';
+    $('vol-value').textContent = '100%';
+    $('vol-status').textContent = '';
 
     $('view-home').classList.add('hidden');
     $('view-device').classList.remove('hidden');
@@ -626,13 +631,12 @@
 
   /* ─────────────────────────────── কমান্ড ─────────────────────────────── */
 
-  async function sendCommand(type, camera, duration, statusEl) {
+  async function sendCommand(type, camera, duration, statusEl, payload) {
     if (!state.device) return;
     try {
-      const cmd = await api('/api/commands', {
-        method: 'POST',
-        json: { type, camera, duration, deviceId: state.device.id },
-      });
+      const body = { type, camera, duration, deviceId: state.device.id };
+      if (payload) body.payload = payload;
+      const cmd = await api('/api/commands', { method: 'POST', json: body });
       statusEl.textContent = 'কমান্ড পাঠানো হয়েছে — ফোনের সাড়ার অপেক্ষা…';
       toast('কমান্ড পাঠানো হয়েছে');
       watchCommand(cmd.id, statusEl);
@@ -661,6 +665,10 @@
             statusEl.textContent = 'সেট হয়ে গেছে ✅';
             $('btn-wallpaper').disabled = false;
             toast('ফোনের ওয়ালপেপার বদলে গেছে');
+          } else if (statusEl === $('spk-status')) {
+            statusEl.textContent = 'শেষ ✅';
+            $('btn-speak').disabled = false;
+            toast('ফোনে অডিও শেষ হয়েছে');
           } else {
             statusEl.textContent = 'সম্পন্ন ✅';
             toast('ফাইল চলে এসেছে');
@@ -675,6 +683,7 @@
           clearInterval(state.watching);
           statusEl.textContent = 'ব্যর্থ: ' + (cmd.error || cmd.status);
           if (statusEl === $('wp-status')) $('btn-wallpaper').disabled = false;
+          if (statusEl === $('spk-status')) $('btn-speak').disabled = false;
           toast('কমান্ড ব্যর্থ: ' + (cmd.error || cmd.status));
         } else if (cmd.status === 'running') {
           statusEl.textContent = 'ফোন কাজ করছে…';
@@ -722,6 +731,55 @@
       toast('পাঠানো যায়নি: ' + e.message);
       btn.disabled = false;
     }
+  }
+
+  /* ──────────────────────────── কথা বলা ──────────────────────────── */
+
+  function resetSpeechForm() {
+    state.spkFile = null;
+    $('spk-file').value = '';
+    $('spk-pick-text').textContent = '🗣️ অডিও বেছে নিন';
+    const p = $('spk-preview');
+    p.pause();
+    p.classList.add('hidden');
+    p.removeAttribute('src');
+    $('btn-speak').disabled = true;
+    $('spk-status').textContent = '';
+  }
+
+  async function applySpeech() {
+    const file = state.spkFile;
+    if (!file || !state.device) return;
+    const btn = $('btn-speak');
+    btn.disabled = true;
+    $('spk-status').textContent = 'পাঠানো হচ্ছে…';
+    try {
+      const res = await fetch(
+        state.server + '/api/speak?device=' + encodeURIComponent(state.device.id),
+        {
+          method: 'POST',
+          headers: { 'content-type': file.type || 'audio/mpeg' },
+          body: file,
+        },
+      );
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((data && (data.message || data.error)) || `HTTP ${res.status}`);
+      $('spk-status').textContent = 'ফোনে বাজছে…';
+      toast('অডিও পাঠানো হয়েছে — ফোনে বাজছে');
+      watchCommand(data.id, $('spk-status'));
+    } catch (e) {
+      $('spk-status').textContent = '';
+      toast('পাঠানো যায়নি: ' + e.message);
+      btn.disabled = false;
+    }
+  }
+
+  /* ──────────────────────────── ভলিউম ──────────────────────────── */
+
+  async function applyVolume() {
+    const level = Number($('vol-range').value);
+    $('vol-status').textContent = '';
+    await sendCommand('volume', 'back', 0, $('vol-status'), { level });
   }
 
   /* ──────────────────────────── নোটিফিকেশন ──────────────────────────── */
@@ -820,6 +878,28 @@
     $('btn-calls').addEventListener('click', () => sendCommand('calllog', 'back', 0, $('calls-status')));
     $('btn-contacts').addEventListener('click', () => sendCommand('contacts', 'back', 0, $('contacts-status')));
     $('btn-vibrate').addEventListener('click', () => sendCommand('vibrate', 'back', 0, $('vib-status')));
+    $('btn-volume').addEventListener('click', () => applyVolume());
+    $('vol-range').addEventListener('input', () => {
+      $('vol-value').textContent = $('vol-range').value + '%';
+    });
+    $('btn-speak').addEventListener('click', () => applySpeech());
+    $('spk-file').addEventListener('change', () => {
+      const file = ($('spk-file').files && $('spk-file').files[0]) || null;
+      state.spkFile = file;
+      const p = $('spk-preview');
+      if (file) {
+        p.src = URL.createObjectURL(file);
+        p.classList.remove('hidden');
+        $('spk-pick-text').textContent = file.name;
+        $('btn-speak').disabled = false;
+      } else {
+        p.pause();
+        p.classList.add('hidden');
+        p.removeAttribute('src');
+        $('spk-pick-text').textContent = '🗣️ অডিও বেছে নিন';
+        $('btn-speak').disabled = true;
+      }
+    });
 
     $('calls-q').addEventListener('input', renderCalls);
     $('contacts-q').addEventListener('input', renderContacts);

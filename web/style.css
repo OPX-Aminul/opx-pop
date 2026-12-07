@@ -482,6 +482,18 @@ body { background: #070c13; }
 .app-icon[data-screen="calls"] .ai-ico { background: linear-gradient(160deg, #1f4b3a, #0b211a); border-color: #2a6b52; }
 .app-icon[data-screen="contacts"] .ai-ico { background: linear-gradient(160deg, #2f4a6b, #111d2b); border-color: #3a5f85; }
 .app-icon[data-screen="vibrate"] .ai-ico { background: linear-gradient(160deg, #6b3b1f, #2b160b); border-color: #85502a; }
+.app-icon[data-screen="speak"] .ai-ico { background: linear-gradient(160deg, #59286b, #1d0f24); border-color: #74397f; }
+.app-icon[data-screen="volume"] .ai-ico { background: linear-gradient(160deg, #1f5a5a, #0a2020); border-color: #2a7373; }
+
+/* ── কথা বলা ও ভলিউম ────────────────────── */
+.spk-preview { width: 100%; margin-bottom: 12px; border-radius: 10px; background: #0d1620; }
+.vol-wrap { display: flex; align-items: center; gap: 12px; margin: 16px 0; }
+.vol-wrap input[type="range"] {
+  flex: 1; min-width: 0;
+  background: transparent; border: none; padding: 0;
+  accent-color: #22c55e;
+}
+.vol-val { min-width: 54px; text-align: right; color: #9fd3b0; font-weight: 600; font-size: 15px; }
 
 /* ── কন্টাক্ট ও কল লগের তালিকা ─────────────────── */
 .dir-list { display: grid; gap: 8px; max-height: 460px; overflow-y: auto; margin-top: 10px; }
