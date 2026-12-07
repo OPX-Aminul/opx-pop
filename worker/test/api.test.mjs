@@ -395,5 +395,63 @@ const inlineRes = await worker.fetch(
 );
 check('normal request stays inline', (inlineRes.headers.get('content-disposition') || '').startsWith('inline'), inlineRes.headers.get('content-disposition'));
 
+console.log('\n9. thumb-first gallery (full file on demand)');
+const deviceMediaId = 'ms-777';
+r = await call(
+  '/api/device/media/thumb?kind=photo&deviceMediaId=' + deviceMediaId +
+    '&name=IMG_0777.jpg&mime=image/jpeg&postedAt=' + Date.now() + '&duration=0',
+  { method: 'POST', device: freshDevice, body: fakeJpeg, headers: { 'content-type': 'image/jpeg' } },
+);
+check('thumbnail upload creates a media row', r.status === 200 && !!r.json.id, r.json);
+const thumbMediaId = r.json.id;
+
+const thumbRes = await worker.fetch(
+  new Request(BASE + '/api/media/' + thumbMediaId + '/thumb?t=' + encodeURIComponent(newToken)),
+  env,
+);
+check('thumbnail is served as jpeg', thumbRes.status === 200 && thumbRes.headers.get('content-type') === 'image/jpeg', thumbRes.status);
+
+r = await call('/api/media/' + thumbMediaId, { token: newToken });
+check('full file missing before fetch = 409 pending', r.status === 409 && r.json.status === 'pending', r.json);
+
+// আগের টেস্টগুলো থেকে পড়ে থাকা কমান্ডগুলো খালি করে নিই
+for (let i = 0; i < 10; i++) {
+  const drained = await call('/api/device/command', { device: freshDevice });
+  if (drained.status !== 200) break;
+  await call('/api/device/command/' + drained.json.id + '/complete', {
+    method: 'POST',
+    device: freshDevice,
+    body: JSON.stringify({ ok: false, error: 'drained' }),
+  });
+}
+
+r = await call('/api/media/' + thumbMediaId + '/fetch', { method: 'POST', token: newToken });
+check('fetch request queues a device command', r.status === 200 && r.json.status === 'requested', r.json);
+
+r = await call('/api/device/command', { device: freshDevice });
+check('device gets send_media with payload', r.status === 200 && r.json.type === 'send_media' && r.json.payload.deviceMediaId === deviceMediaId, r.json);
+const sendCmd = r.json;
+
+r = await call('/api/device/media/' + thumbMediaId + '/full?commandId=' + sendCmd.id, {
+  method: 'POST',
+  device: freshDevice,
+  body: fakeJpeg,
+  headers: { 'content-type': 'image/jpeg' },
+});
+check('full upload marks media as full', r.status === 200 && r.json.status === 'full', r.json);
+
+r = await call('/api/media/' + thumbMediaId, { token: newToken });
+check('full file served after upload', r.status === 200, r.status);
+
+r = await call('/api/media/' + thumbMediaId + '/release', { method: 'POST', token: newToken });
+check('release deletes the full file', r.status === 200, r.json);
+
+r = await call('/api/media/' + thumbMediaId, { token: newToken });
+check('after release it is thumb-only again', r.status === 409, r.status);
+
+r = await call('/api/media', { token: newToken });
+const kept = r.json.items.find((i) => i.id === thumbMediaId);
+check('gallery row + thumbnail kept after release', !!kept && kept.file_status === 'thumb' && !!kept.name, kept);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

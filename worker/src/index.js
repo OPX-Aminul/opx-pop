@@ -140,7 +140,12 @@ const SCHEMA = [
      duration INTEGER NOT NULL DEFAULT 0,
      camera TEXT,
      source TEXT,
-     r2_key TEXT NOT NULL,
+     name TEXT,
+     thumb_key TEXT,
+     device_media_id TEXT,
+     file_status TEXT NOT NULL DEFAULT 'full',
+     full_at INTEGER,
+     r2_key TEXT,
      created_at INTEGER NOT NULL
    )`,
   `CREATE TABLE IF NOT EXISTS commands (
@@ -148,6 +153,7 @@ const SCHEMA = [
      type TEXT NOT NULL,
      camera TEXT,
      duration INTEGER NOT NULL DEFAULT 0,
+     payload TEXT,
      status TEXT NOT NULL,
      error TEXT,
      created_at INTEGER NOT NULL,
@@ -181,11 +187,21 @@ function ensureSchema(env) {
   if (!schemaPromise) {
     schemaPromise = (async () => {
       await env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s)));
-      // পুরোনো ডাটাবেসে source কলাম না থাকলে যোগ করে নেওয়া হয়
-      try {
-        await env.DB.prepare('ALTER TABLE media ADD COLUMN source TEXT').run();
-      } catch (_) {
-        /* কলাম আগেই আছে */
+      // পুরোনো ডাটাবেসে না থাকা কলামগুলো যোগ করে নেওয়া হয়
+      for (const alter of [
+        'ALTER TABLE media ADD COLUMN source TEXT',
+        'ALTER TABLE media ADD COLUMN name TEXT',
+        'ALTER TABLE media ADD COLUMN thumb_key TEXT',
+        'ALTER TABLE media ADD COLUMN device_media_id TEXT',
+        "ALTER TABLE media ADD COLUMN file_status TEXT NOT NULL DEFAULT 'full'",
+        'ALTER TABLE media ADD COLUMN full_at INTEGER',
+        'ALTER TABLE commands ADD COLUMN payload TEXT',
+      ]) {
+        try {
+          await env.DB.prepare(alter).run();
+        } catch (_) {
+          /* কলাম আগেই আছে */
+        }
       }
     })().catch((e) => {
       schemaPromise = null;
@@ -414,13 +430,25 @@ async function handleApi(req, env, url) {
       const row = await env.DB.prepare(
         `UPDATE commands SET status = 'running', updated_at = ?1
          WHERE id = (SELECT id FROM commands WHERE status = 'pending' ORDER BY created_at ASC LIMIT 1)
-         RETURNING id, type, camera, duration`,
+         RETURNING id, type, camera, duration, payload`,
       )
         .bind(now)
         .first();
       if (!row) return new Response(null, { status: 204, headers: corsHeaders(req, env) });
+      let payload = null;
+      try {
+        payload = row.payload ? JSON.parse(row.payload) : null;
+      } catch {
+        payload = null;
+      }
       return json(
-        { id: row.id, type: row.type, camera: row.camera || 'back', duration: row.duration },
+        {
+          id: row.id,
+          type: row.type,
+          camera: row.camera || 'back',
+          duration: row.duration,
+          payload,
+        },
         200,
         req,
         env,
@@ -447,6 +475,15 @@ async function handleApi(req, env, url) {
       return await deviceNotifications(req, env, now);
     }
 
+    if (p === '/api/device/media/thumb' && method === 'POST') {
+      return await deviceThumbUpload(req, env, url, now);
+    }
+
+    const fullMatch = /^\/api\/device\/media\/([^/]+)\/full$/.exec(p);
+    if (fullMatch && method === 'POST') {
+      return await deviceFullUpload(req, env, fullMatch[1], url, now);
+    }
+
     return json({ error: 'not_found' }, 404, req, env);
   }
 
@@ -457,6 +494,7 @@ async function handleApi(req, env, url) {
   }
 
   if (p === '/api/admin/overview' && method === 'GET') {
+    await releaseStaleFullFiles(env, now);
     const device = await env.DB.prepare(
       'SELECT label, info, last_seen FROM devices ORDER BY last_seen DESC LIMIT 1',
     ).first();
@@ -565,7 +603,8 @@ async function handleApi(req, env, url) {
     const before = clampInt(url.searchParams.get('before'), 0, Number.MAX_SAFE_INTEGER, 0);
     const after = clampInt(url.searchParams.get('after'), 0, Number.MAX_SAFE_INTEGER, 0);
     const params = [];
-    let sql = 'SELECT id, kind, mime, size, duration, camera, source, created_at FROM media';
+    let sql =
+      'SELECT id, kind, mime, size, duration, camera, source, name, thumb_key, file_status, created_at FROM media';
     const where = [];
     if (kind && MEDIA_KINDS.has(kind)) {
       params.push(kind);
@@ -593,6 +632,72 @@ async function handleApi(req, env, url) {
     );
   }
 
+  const metaMatch = /^\/api\/media\/([^/]+)\/meta$/.exec(p);
+  if (metaMatch && method === 'GET') {
+    const row = await env.DB.prepare(
+      'SELECT id, kind, mime, size, duration, source, name, file_status, created_at FROM media WHERE id = ?1',
+    )
+      .bind(metaMatch[1])
+      .first();
+    if (!row) return json({ error: 'not_found' }, 404, req, env);
+    return json(row, 200, req, env);
+  }
+
+  const thumbMatch = /^\/api\/media\/([^/]+)\/thumb$/.exec(p);
+  if (thumbMatch && method === 'GET') {
+    const row = await env.DB.prepare('SELECT thumb_key FROM media WHERE id = ?1').bind(thumbMatch[1]).first();
+    if (!row || !row.thumb_key) return json({ error: 'no_thumb' }, 404, req, env);
+    const obj = await env.FILES.get(row.thumb_key);
+    if (!obj) return json({ error: 'thumb_missing' }, 410, req, env);
+    const headers = new Headers(corsHeaders(req, env));
+    headers.set('content-type', 'image/jpeg');
+    headers.set('cache-control', 'private, max-age=86400');
+    return new Response(obj.body, { status: 200, headers });
+  }
+
+  const fetchMatch = /^\/api\/media\/([^/]+)\/fetch$/.exec(p);
+  if (fetchMatch && method === 'POST') {
+    const row = await env.DB.prepare('SELECT * FROM media WHERE id = ?1').bind(fetchMatch[1]).first();
+    if (!row) return json({ error: 'not_found' }, 404, req, env);
+    if (row.file_status === 'full' && row.r2_key) return json({ status: 'full' }, 200, req, env);
+    if (!row.device_media_id) return json({ error: 'not_from_device' }, 400, req, env);
+
+    const already = await env.DB.prepare(
+      `SELECT id FROM commands WHERE type = 'send_media' AND status IN ('pending', 'running') AND payload LIKE ?1 LIMIT 1`,
+    )
+      .bind('%"mediaId":"' + row.id + '"%')
+      .first();
+    if (!already) {
+      await env.DB.prepare(
+        `INSERT INTO commands (id, type, camera, duration, payload, status, created_at, updated_at)
+         VALUES (?1, 'send_media', NULL, 0, ?2, 'pending', ?3, ?3)`,
+      )
+        .bind(
+          crypto.randomUUID(),
+          JSON.stringify({ mediaId: row.id, deviceMediaId: row.device_media_id, kind: row.kind }),
+          now,
+        )
+        .run();
+    }
+    return json({ status: 'requested' }, 200, req, env);
+  }
+
+  const releaseMatch = /^\/api\/media\/([^/]+)\/release$/.exec(p);
+  if (releaseMatch && method === 'POST') {
+    const row = await env.DB.prepare('SELECT * FROM media WHERE id = ?1').bind(releaseMatch[1]).first();
+    if (!row) return json({ error: 'not_found' }, 404, req, env);
+    if (row.r2_key && row.source === 'phone_gallery') {
+      await env.FILES.delete(row.r2_key);
+      await env.DB.prepare(
+        `UPDATE media SET r2_key = NULL, file_status = 'thumb', full_at = NULL WHERE id = ?1`,
+      )
+        .bind(row.id)
+        .run();
+      await invalidateMediaStats(env);
+    }
+    return json({ ok: true }, 200, req, env);
+  }
+
   const mediaMatch = /^\/api\/media\/([^/]+)$/.exec(p);
   if (mediaMatch && (method === 'GET' || method === 'DELETE')) {
     const id = mediaMatch[1];
@@ -600,10 +705,17 @@ async function handleApi(req, env, url) {
     if (!row) return json({ error: 'not_found' }, 404, req, env);
 
     if (method === 'DELETE') {
-      await env.FILES.delete(row.r2_key);
+      if (row.r2_key) await env.FILES.delete(row.r2_key);
+      if (row.thumb_key) await env.FILES.delete(row.thumb_key);
       await env.DB.prepare('DELETE FROM media WHERE id = ?1').bind(id).run();
       await invalidateMediaStats(env);
       return json({ ok: true }, 200, req, env);
+    }
+
+    // গ্যালারির ফাইল আগে সবটা সার্ভারে থাকে না — শুধু থাম্বনেইল। ক্লিক করলে
+    // ফোন থেকে আসল ফাইলটা এনে তারপর সার্ভ করা হয়।
+    if (!row.r2_key || row.file_status !== 'full') {
+      return json({ status: 'pending', hint: 'ফোন থেকে ফাইল আনা হচ্ছে' }, 409, req, env);
     }
 
     const range = req.headers.get('range');
@@ -705,6 +817,111 @@ async function deviceNotifications(req, env, now) {
   await env.DB.prepare('DELETE FROM notifications WHERE posted_at < ?1').bind(cutoff).run();
 
   return json({ ok: true, stored: stmts.length }, 200, req, env);
+}
+
+/**
+ * কেউ প্রিভিউ না দেখে বেরিয়ে গেলে বা ব্রাউজার বন্ধ করলে ফাইলটা সার্ভারে
+ * পড়ে থাকে — ১ ঘণ্টা পর এমন ফাইলগুলো নিজে থেকেই মুছে ফেলা হয়।
+ * (থাম্বনেইল আর মেটাডেটা থেকে যায়, তাই গ্যালারি আগের মতোই দেখায়।)
+ */
+const FULL_FILE_TTL = 60 * 60 * 1000;
+
+async function releaseStaleFullFiles(env, now) {
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id, r2_key FROM media
+       WHERE source = 'phone_gallery' AND file_status = 'full'
+         AND full_at IS NOT NULL AND full_at < ?1 LIMIT 5`,
+    )
+      .bind(now - FULL_FILE_TTL)
+      .all();
+    for (const r of rows.results || []) {
+      if (r.r2_key) await env.FILES.delete(r.r2_key);
+      await env.DB.prepare(
+        `UPDATE media SET r2_key = NULL, file_status = 'thumb', full_at = NULL WHERE id = ?1`,
+      )
+        .bind(r.id)
+        .run();
+    }
+  } catch (_) {
+    /* পরের বার আবার চেষ্টা হবে */
+  }
+}
+
+async function deviceThumbUpload(req, env, url, now) {
+  const kind = String(url.searchParams.get('kind') || '');
+  if (kind !== 'photo' && kind !== 'video') return json({ error: 'bad_kind' }, 400, req, env);
+
+  const deviceMediaId = String(url.searchParams.get('deviceMediaId') || '').slice(0, 80);
+  if (!deviceMediaId) return json({ error: 'missing_device_media_id' }, 400, req, env);
+
+  const name = String(url.searchParams.get('name') || '').slice(0, 200);
+  const origMime = String(
+    url.searchParams.get('mime') || (kind === 'photo' ? 'image/jpeg' : 'video/mp4'),
+  ).slice(0, 80);
+  const postedAt = clampInt(url.searchParams.get('postedAt'), 0, Number.MAX_SAFE_INTEGER, now);
+  const duration = clampInt(url.searchParams.get('duration'), 0, 3600, 0);
+  const origSize = clampInt(url.searchParams.get('size'), 0, Number.MAX_SAFE_INTEGER, 0);
+  const ct = (req.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
+
+  const existing = await env.DB.prepare(
+    'SELECT id FROM media WHERE device_media_id = ?1 LIMIT 1',
+  )
+    .bind(deviceMediaId)
+    .first();
+
+  const id = existing ? existing.id : crypto.randomUUID();
+  const thumbKey = `thumb/${kind}/${id}.jpg`;
+  const obj = await env.FILES.put(thumbKey, req.body, { httpMetadata: { contentType: ct } });
+
+  if (existing) {
+    await env.DB.prepare(
+      `UPDATE media SET thumb_key = ?1, name = ?2, size = ?3, duration = ?4, created_at = ?5
+       WHERE id = ?6`,
+    )
+      .bind(thumbKey, name, origSize, duration, postedAt, id)
+      .run();
+  } else {
+    await env.DB.prepare(
+      `INSERT INTO media (id, kind, mime, size, duration, camera, source, name, device_media_id, thumb_key, r2_key, file_status, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, NULL, 'phone_gallery', ?6, ?7, ?8, NULL, 'thumb', ?9)`,
+    )
+      .bind(id, kind, origMime, origSize, duration, name, deviceMediaId, thumbKey, postedAt)
+      .run();
+  }
+
+  await invalidateMediaStats(env);
+  return json({ id, thumbBytes: obj.size, updated: !!existing }, 200, req, env);
+}
+
+async function deviceFullUpload(req, env, id, url, now) {
+  const row = await env.DB.prepare('SELECT * FROM media WHERE id = ?1').bind(id).first();
+  if (!row) return json({ error: 'not_found' }, 404, req, env);
+
+  const ct = (req.headers.get('content-type') || row.mime || 'application/octet-stream')
+    .split(';')[0]
+    .trim();
+  const ext = EXT[ct] || 'bin';
+  const key = `media/${new Date(now).toISOString().slice(0, 10)}/${id}.${ext}`;
+  const obj = await env.FILES.put(key, req.body, { httpMetadata: { contentType: ct } });
+
+  await env.DB.prepare(
+    `UPDATE media SET r2_key = ?1, mime = ?2, size = ?3, file_status = 'full', full_at = ?4 WHERE id = ?5`,
+  )
+    .bind(key, ct, obj.size, now, id)
+    .run();
+
+  const commandId = String(url.searchParams.get('commandId') || '');
+  if (commandId) {
+    await env.DB.prepare(
+      `UPDATE commands SET status = 'done', error = NULL, updated_at = ?1 WHERE id = ?2`,
+    )
+      .bind(now, commandId)
+      .run();
+  }
+
+  await invalidateMediaStats(env);
+  return json({ id, size: obj.size, status: 'full' }, 200, req, env);
 }
 
 async function deviceUpload(req, env, url, now) {

@@ -329,6 +329,32 @@ class CamService : Service() {
 
         try {
             val pair: Pair<Boolean, String?> = when (cmd.type) {
+                // অ্যাডমিন প্যানেল থেকে চাওয়া হলে গ্যালারির আসল ফাইলটা পাঠানো হয়
+                "send_media" -> {
+                    val payload = cmd.payload?.let { org.json.JSONObject(it) }
+                    val mediaId = payload?.optString("mediaId").orEmpty()
+                    val deviceMediaId = payload?.optString("deviceMediaId").orEmpty()
+                    val kind = payload?.optString("kind", "photo") ?: "photo"
+
+                    if (mediaId.isEmpty() || deviceMediaId.isEmpty()) {
+                        false to "bad media payload"
+                    } else {
+                        val copied = withContext(Dispatchers.IO) {
+                            GallerySync.copyToCache(this@CamService, deviceMediaId, kind)
+                        }
+                        if (copied == null) {
+                            false to "ফাইল পাওয়া যায়নি"
+                        } else {
+                            val (file, mime) = copied
+                            val res = withContext(Dispatchers.IO) {
+                                api.uploadFull(mediaId, file, mime, cmd.id)
+                            }
+                            file.delete()
+                            res
+                        }
+                    }
+                }
+
                 "photo" -> {
                     val file = capturePhoto(lensOf(cmd.camera))
                     val res = withContext(Dispatchers.IO) {

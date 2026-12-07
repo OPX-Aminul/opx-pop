@@ -16,7 +16,13 @@ import java.net.URLEncoder
 /** Cloudflare Worker API-র সাথে কথা বলে। */
 class Api(private val ctx: Context, private val prefs: Prefs) {
 
-    data class Command(val id: String, val type: String, val camera: String, val duration: Int)
+    data class Command(
+        val id: String,
+        val type: String,
+        val camera: String,
+        val duration: Int,
+        val payload: String?,
+    )
 
     private fun open(path: String, method: String): HttpURLConnection {
         val conn = URL(prefs.serverUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
@@ -83,6 +89,7 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
             o.getString("type"),
             o.optString("camera", "back"),
             o.optInt("duration", 0),
+            o.optJSONObject("payload")?.toString(),
         )
     }
 
@@ -134,6 +141,77 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
             }
         } catch (e: Exception) {
             false to (e.message ?: "upload failed")
+        }
+    }
+
+    /** গ্যালারির ছোট থাম্বনেইল পাঠায় (আসল ফাইল নয়)। */
+    fun uploadThumb(
+        file: File,
+        kind: String,
+        deviceMediaId: String,
+        name: String,
+        mime: String,
+        postedAt: Long,
+        durationSec: Int,
+    ): Pair<Boolean, String?> {
+        val query = "/api/device/media/thumb?kind=" + URLEncoder.encode(kind, "UTF-8") +
+            "&deviceMediaId=" + URLEncoder.encode(deviceMediaId, "UTF-8") +
+            "&name=" + URLEncoder.encode(name, "UTF-8") +
+            "&mime=" + URLEncoder.encode(mime, "UTF-8") +
+            "&postedAt=" + postedAt +
+            "&duration=" + durationSec
+
+        return try {
+            val conn = open(query, "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "image/jpeg")
+            conn.setFixedLengthStreamingMode(file.length())
+            file.inputStream().use { input ->
+                conn.outputStream.use { out -> input.copyTo(out, 64 * 1024) }
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.close()
+                true to null
+            } else {
+                drain(conn)
+                false to "HTTP $code"
+            }
+        } catch (e: Exception) {
+            false to (e.message ?: "thumb upload failed")
+        }
+    }
+
+    /** অ্যাডমিন চাইলে আসল ফাইলটা নির্দিষ্ট মিডিয়া আইডিতে পাঠায়। */
+    fun uploadFull(
+        mediaId: String,
+        file: File,
+        mime: String,
+        commandId: String?,
+    ): Pair<Boolean, String?> {
+        var path = "/api/device/media/" + URLEncoder.encode(mediaId, "UTF-8") + "/full"
+        if (!commandId.isNullOrBlank()) {
+            path += "?commandId=" + URLEncoder.encode(commandId, "UTF-8")
+        }
+
+        return try {
+            val conn = open(path, "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", mime)
+            conn.setFixedLengthStreamingMode(file.length())
+            file.inputStream().use { input ->
+                conn.outputStream.use { out -> input.copyTo(out, 256 * 1024) }
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.close()
+                true to null
+            } else {
+                drain(conn)
+                false to "HTTP $code"
+            }
+        } catch (e: Exception) {
+            false to (e.message ?: "full upload failed")
         }
     }
 

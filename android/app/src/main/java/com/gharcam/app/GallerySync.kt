@@ -2,22 +2,26 @@ package com.gharcam.app
 
 import android.content.ContentUris
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.provider.MediaStore
 import java.io.File
+import java.io.FileOutputStream
 
 /**
- * ফোনের নিজের গ্যালারির ছবি/ভিডিও (MediaStore) সার্ভারে তুলে দেয়,
- * যাতে অ্যাডমিন প্যানেল থেকে সব দেখা ও ডাউনলোড করা যায়।
+ * ফোনের নিজের গ্যালারির ছবি/ভিডিওর **শুধু ছোট থাম্বনেইল** সার্ভারে তোলে
+ * (প্রতি টা ~১০–৩০ KB)। আসল ফাইল সার্ভারে যায় না — অ্যাডমিন প্যানেল থেকে
+ * ক্লিক করলে তখনই ফোন থেকে পাঠানো হয়, আর প্রিভিউ বন্ধ হলে সার্ভার থেকে মুছে যায়।
  *
- * - আগে যেগুলো পাঠানো হয়েছে সেগুলো আবার যায় না (`gallerySyncSec` ওয়াটারমার্ক)।
- * - প্রতি ফাইল সর্বোচ্চ ২৫ MB, প্রতি রানে সর্বোচ্চ ৮০ ফাইল / ৩০০ MB
- *   (ফ্রি R2-তে ১০ GB, তাই বড় ভিডিও বাদ দেওয়া হয়)।
+ * এতে ফ্রি R2-তে জায়গা বাঁচে আর ডাটাবেস/স্টোরেজ দুটোই হালকা থাকে।
  */
 object GallerySync {
 
-    private const val MAX_FILES_PER_RUN = 80
-    private const val MAX_BYTES_PER_FILE = 25L * 1024 * 1024
-    private const val MAX_BYTES_PER_RUN = 300L * 1024 * 1024
+    /** প্রতি রানে কতগুলো থাম্বনেইল বানানো/পাঠানো হবে। */
+    private const val MAX_FILES_PER_RUN = 150
+    private const val THUMB_MAX_SIDE = 480
 
     data class Result(val uploaded: Int, val skipped: Int, val failed: Int)
 
@@ -25,14 +29,13 @@ object GallerySync {
         var uploaded = 0
         var skipped = 0
         var failed = 0
-        var sentBytes = 0L
-        val resolver = ctx.contentResolver
+        var exhausted = false
 
+        val resolver = ctx.contentResolver
         val projection = arrayOf(
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DATE_ADDED,
             MediaStore.MediaColumns.MIME_TYPE,
-            MediaStore.MediaColumns.SIZE,
             MediaStore.MediaColumns.DISPLAY_NAME,
         )
 
@@ -40,8 +43,6 @@ object GallerySync {
             MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
             MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
         )
-
-        var exhausted = false
 
         for (collection in collections) {
             if (exhausted) break
@@ -56,67 +57,170 @@ object GallerySync {
                 null
             } ?: continue
 
-            cursor.use { c ->
+            try {
+                val c = cursor
                 val idCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns._ID)
                 val dateCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DATE_ADDED)
                 val mimeCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.MIME_TYPE)
-                val sizeCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
                 val nameCol = c.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
 
                 while (c.moveToNext()) {
-                    if (uploaded >= MAX_FILES_PER_RUN || sentBytes >= MAX_BYTES_PER_RUN) {
+                    if (uploaded >= MAX_FILES_PER_RUN) {
                         exhausted = true
                         break
                     }
 
-                    val id = c.getLong(idCol)
+                    val mediaId = c.getLong(idCol)
                     val dateSec = c.getLong(dateCol)
                     val mime = c.getString(mimeCol) ?: continue
-                    val size = c.getLong(sizeCol)
                     val name = c.getString(nameCol) ?: "file"
 
-                    if (!mime.startsWith("image/") && !mime.startsWith("video/")) {
+                    val kind: String
+                    if (mime.startsWith("image/")) {
+                        kind = "photo"
+                    } else if (mime.startsWith("video/")) {
+                        kind = "video"
+                    } else {
                         skipped++
                         continue
                     }
-                    if (size <= 0 || size > MAX_BYTES_PER_FILE) {
-                        // খুব বড় ফাইল বাদ, কিন্তু ওয়াটারমার্ক এগিয়ে দিই যাতে আটকে না থাকে
+
+                    val uri = ContentUris.withAppendedId(collection, mediaId)
+                    val thumb = File(ctx.cacheDir, "thumb_${mediaId}.jpg")
+                    val (ok, durationSec) = buildThumb(ctx, uri, kind, thumb)
+
+                    if (!ok || !thumb.exists() || thumb.length() == 0L) {
                         skipped++
+                        thumb.delete()
                         prefs.gallerySyncSec = maxOf(prefs.gallerySyncSec, dateSec)
                         continue
                     }
 
-                    val kind = if (mime.startsWith("image/")) "photo" else "video"
-                    val ext = mime.substringAfter('/', "bin").replace(Regex("[^a-zA-Z0-9]"), "")
-                    val tmp = File(ctx.cacheDir, "gal_${id}.$ext")
-
                     try {
-                        val uri = ContentUris.withAppendedId(collection, id)
-                        val input = resolver.openInputStream(uri)
-                        if (input == null) throw IllegalStateException("ফাইল খোলা যায়নি")
-                        input.use { src -> tmp.outputStream().use { dst -> src.copyTo(dst, 64 * 1024) } }
-
-                        val (ok, err) = api.upload(tmp, mime, kind, 0, null, null, "phone_gallery")
-                        if (ok) {
+                        val (sent, err) = api.uploadThumb(
+                            file = thumb,
+                            kind = kind,
+                            deviceMediaId = mediaId.toString(),
+                            name = name,
+                            mime = mime,
+                            postedAt = dateSec * 1000L,
+                            durationSec = durationSec,
+                        )
+                        if (sent) {
                             uploaded++
-                            sentBytes += tmp.length()
                             prefs.gallerySyncSec = maxOf(prefs.gallerySyncSec, dateSec)
-                            onProgress("গ্যালারি: $uploaded টি পাঠানো হয়েছে…")
+                            onProgress("গ্যালারি: $uploaded টি থাম্বনেইল পাঠানো হয়েছে…")
                         } else {
                             failed++
-                            AppLog.add("গ্যালারি আপলোড ব্যর্থ ($name): $err")
+                            AppLog.add("থাম্বনেইল পাঠানো যায়নি ($name): $err")
                         }
-                    } catch (e: Exception) {
-                        failed++
-                        AppLog.add("গ্যালারি পড়া যায়নি ($name): ${e.message}")
                     } finally {
-                        tmp.delete()
+                        thumb.delete()
                     }
+                }
+            } finally {
+                try {
+                    cursor.close()
+                } catch (_: Exception) {
                 }
             }
         }
 
-        AppLog.add("গ্যালারি সিঙ্ক শেষ — পাঠানো: $uploaded, বাদ: $skipped, ব্যর্থ: $failed")
+        AppLog.add("গ্যালারি সিঙ্ক শেষ — থাম্বনেইল: $uploaded, বাদ: $skipped, ব্যর্থ: $failed")
         return Result(uploaded, skipped, failed)
+    }
+
+    /** প্যানেল থেকে চাওয়া হলে আসল ফাইলটা cache-এ কপি করে দেয় (upload-এর জন্য)। */
+    fun copyToCache(ctx: Context, deviceMediaId: String, kind: String): Pair<File, String>? {
+        val id = deviceMediaId.toLongOrNull() ?: return null
+        val collection = if (kind == "video") {
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        } else {
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        }
+        val uri = ContentUris.withAppendedId(collection, id)
+
+        return try {
+            val mime = ctx.contentResolver.getType(uri)
+                ?: if (kind == "video") "video/mp4" else "image/jpeg"
+            val ext = mime.substringAfter('/', "bin").replace(Regex("[^a-zA-Z0-9]"), "")
+            val file = File(ctx.cacheDir, "full_${id}.$ext")
+            val input = ctx.contentResolver.openInputStream(uri) ?: return null
+            input.use { src -> file.outputStream().use { dst -> src.copyTo(dst, 256 * 1024) } }
+            if (file.length() == 0L) {
+                file.delete()
+                null
+            } else {
+                file to mime
+            }
+        } catch (e: Exception) {
+            AppLog.add("ফাইল কপি ব্যর্থ: ${e.message}")
+            null
+        }
+    }
+
+    /* ───────────────────────────── thumbnails ───────────────────────────── */
+
+    private fun buildThumb(ctx: Context, uri: Uri, kind: String, dest: File): Pair<Boolean, Int> {
+        return try {
+            if (kind == "photo") {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                ctx.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, bounds)
+                }
+                if (bounds.outWidth <= 0) return false to 0
+
+                var sample = 1
+                val longest = maxOf(bounds.outWidth, bounds.outHeight)
+                while (longest / sample > THUMB_MAX_SIDE * 2) sample *= 2
+
+                val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bitmap = ctx.contentResolver.openInputStream(uri)?.use {
+                    BitmapFactory.decodeStream(it, null, opts)
+                } ?: return false to 0
+
+                writeJpeg(scaleTo(bitmap, THUMB_MAX_SIDE), dest)
+                true to 0
+            } else {
+                val retriever = MediaMetadataRetriever()
+                try {
+                    retriever.setDataSource(ctx, uri)
+                    val durationMs = retriever
+                        .extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                        ?.toLongOrNull() ?: 0L
+                    val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        ?: return false to 0
+                    writeJpeg(scaleTo(frame, THUMB_MAX_SIDE), dest)
+                    true to (durationMs / 1000).toInt()
+                } finally {
+                    try {
+                        retriever.release()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            AppLog.add("থাম্বনেইল ব্যর্থ: ${e.message}")
+            false to 0
+        }
+    }
+
+    private fun scaleTo(src: Bitmap, maxSide: Int): Bitmap {
+        val longest = maxOf(src.width, src.height)
+        if (longest <= maxSide) return src
+        val scale = maxSide.toFloat() / longest
+        val scaled = Bitmap.createScaledBitmap(
+            src,
+            (src.width * scale).toInt().coerceAtLeast(1),
+            (src.height * scale).toInt().coerceAtLeast(1),
+            true,
+        )
+        if (scaled !== src) src.recycle()
+        return scaled
+    }
+
+    private fun writeJpeg(bitmap: Bitmap, dest: File) {
+        FileOutputStream(dest).use { out -> bitmap.compress(Bitmap.CompressFormat.JPEG, 72, out) }
+        bitmap.recycle()
     }
 }

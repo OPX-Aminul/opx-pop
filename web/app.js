@@ -269,51 +269,119 @@
     toast(`${items.length} টি নতুন ফাইল এসেছে`);
   }
 
+  /** থাম্বনেইলের URL — গ্যালারির গ্রিডে শুধু এটাই লোড হয় (কয়েক KB)। */
+  const thumbUrl = (item) =>
+    `${state.server}/api/media/${item.id}/thumb?t=${encodeURIComponent(state.token)}`;
+
   function renderGallery() {
     const grid = $('gal-grid');
     $('gal-empty').classList.toggle('hidden', state.items.length > 0);
     $('btn-more').classList.toggle('hidden', !state.nextBefore);
+
     grid.innerHTML = state.items
       .map((it) => {
-        const src = mediaUrl(it);
-        const dl = src + '&dl=1';
         const label = it.kind === 'photo' ? 'ছবি' : it.kind === 'video' ? 'ভিডিও' : 'অডিও';
-        const motion =
+        const tag =
           it.source === 'motion' ? 'মোশন' : it.source === 'phone_gallery' ? 'ফোন গ্যালারি' : '';
         const fresh = state.freshIds && state.freshIds.has(it.id) ? ' fresh' : '';
-        const dlBtn = `<a class="tile-dl" href="${esc(dl)}" download title="ডাউনলোড">⬇</a>`;
-        if (it.kind === 'photo') {
-          return `<div class="tile${fresh}" data-id="${esc(it.id)}">
-            <img loading="lazy" src="${esc(src)}" alt="${label}">
-            <span class="badge">${label}${motion ? ' · ' + motion : ''}</span>
+        const dlBtn = `<a class="tile-dl" href="#" data-dl="${esc(it.id)}" title="ডাউনলোড">⬇</a>`;
+
+        let tile;
+        if (it.kind === 'video' && !it.thumb_key) {
+          // থাম্বনেইল না থাকলে পুরো ভিডিও লোড না করে প্লেসহোল্ডার দেখাই
+          tile = `<div class="tile audio-tile${fresh}">
+            <span class="big">▶</span>
+            <span class="dur">${esc(fmtTime(it.created_at))}</span>
+            <span class="badge">ভিডিও</span>
+            ${dlBtn}
+          </div>`;
+        } else if (it.kind === 'audio') {
+          tile = `<div class="tile audio-tile${fresh}">
+            <span class="big">🎙️</span>
+            <span class="dur">${esc(fmtDur(it.duration))} · ${esc(fmtTime(it.created_at))}</span>
+            <span class="badge">অডিও</span>
+            ${dlBtn}
+          </div>`;
+        } else {
+          const thumb = it.thumb_key || it.source === 'phone_gallery'
+            ? thumbUrl(it)
+            : mediaUrl(it);
+          const badge = it.kind === 'video' ? `▶ ${label}` : label;
+          tile = `<div class="tile${fresh}">
+            <img loading="lazy" src="${esc(thumb)}" alt="${esc(label)}" onerror="this.style.opacity=0.2">
+            <span class="badge">${badge}${tag ? ' · ' + tag : ''}</span>
             <span class="time">${esc(fmtTime(it.created_at))}</span>
             ${dlBtn}
           </div>`;
         }
-        if (it.kind === 'video') {
-          return `<div class="tile${fresh}" data-id="${esc(it.id)}">
-            <video src="${esc(src)}" preload="metadata" muted playsinline></video>
-            <span class="badge">▶ ${label}</span>
-            <span class="time">${esc(fmtDur(it.duration) || fmtTime(it.created_at))}</span>
-            ${dlBtn}
-          </div>`;
-        }
-        return `<div class="tile audio-tile${fresh}" data-id="${esc(it.id)}">
-          <span class="big">🎙️</span>
-          <span class="dur">${esc(fmtDur(it.duration))} · ${esc(fmtTime(it.created_at))}</span>
-          <span class="badge">অডিও</span>
-          ${dlBtn}
+
+        const name = it.name || (it.kind === 'photo' ? 'ছবি' : it.kind === 'video' ? 'ভিডিও' : 'অডিও');
+        return `<div class="cell" data-id="${esc(it.id)}">
+          ${tile}
+          <div class="cell-name" title="${esc(name)}">${esc(name)}</div>
         </div>`;
       })
       .join('');
   }
 
+  /** গ্যালারির আসল ফাইল দরকার হলে ফোনকে বলে আনি, তারপর অপেক্ষা করি। */
+  async function ensureFull(item) {
+    if (item.file_status === 'full') return true;
+    if (item.source !== 'phone_gallery') return true;
+
+    const res = await api('/api/media/' + item.id + '/fetch', { method: 'POST' });
+    if (res.status === 'full') {
+      item.file_status = 'full';
+      return true;
+    }
+
+    const deadline = Date.now() + 120000;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 2000));
+      try {
+        const meta = await api('/api/media/' + item.id + '/meta');
+        if (meta.file_status === 'full') {
+          item.file_status = 'full';
+          return true;
+        }
+      } catch {
+        /* আবার চেষ্টা */
+      }
+    }
+    return false;
+  }
+
+  /** প্রিভিউ/ডাউনলোড শেষ — সার্ভার থেকে আসল ফাইলটা মুছে ফেলি। */
+  function releaseIfGallery(item) {
+    if (!item || item.source !== 'phone_gallery' || item.file_status !== 'full') return;
+    item.file_status = 'thumb';
+    api('/api/media/' + item.id + '/release', { method: 'POST' }).catch(() => {});
+  }
+
+  async function downloadItem(item) {
+    try {
+      const ok = await ensureFull(item);
+      if (!ok) return toast('ফোন সাড়া দেয়নি — অনলাইন কিনা দেখুন');
+      const a = document.createElement('a');
+      a.href = mediaUrl(item) + '&dl=1';
+      a.download = item.name || `${item.kind}-${item.id}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast('ডাউনলোড শুরু হয়েছে');
+      if (item.source === 'phone_gallery') {
+        setTimeout(() => releaseIfGallery(item), 20000);
+      }
+    } catch (e) {
+      toast(e.message);
+    }
+  }
+
   /* ─────────────────────────────── lightbox ─────────────────────────────── */
 
-  function openLightbox(item) {
-    state.lbItem = item;
+  function paintMedia(item) {
     const box = $('lb-media');
-    const src = mediaUrl(item);
+    const src = mediaUrl(item) + '&v=' + Date.now();
     if (item.kind === 'photo') {
       box.innerHTML = `<img src="${esc(src)}" alt="ছবি">`;
     } else if (item.kind === 'video') {
@@ -321,20 +389,47 @@
     } else {
       box.innerHTML = `<audio src="${esc(src)}" controls autoplay></audio>`;
     }
-    const parts = [fmtTime(item.created_at), `${fmtBytes(item.size)}`];
+  }
+
+  async function openLightbox(item) {
+    state.lbItem = item;
+    const box = $('lb-media');
+
+    const parts = [fmtTime(item.created_at), fmtBytes(item.size)];
     if (item.duration) parts.push(fmtDur(item.duration));
     if (item.camera) parts.push(item.camera === 'front' ? 'সামনের ক্যামেরা' : 'পেছনের ক্যামেরা');
+    if (item.source === 'phone_gallery') parts.push('ফোন গ্যালারি');
     $('lb-info').textContent = parts.join(' · ');
-    $('lb-download').href = src + '&dl=1';
-    $('lb-download').setAttribute('download', `${item.kind}-${item.id}`);
+    $('lb-download').href = mediaUrl(item) + '&dl=1';
+    $('lb-download').setAttribute('download', item.name || `${item.kind}-${item.id}`);
     $('lb-delete').dataset.id = item.id;
     $('lightbox').classList.remove('hidden');
+
+    if (item.source === 'phone_gallery' && item.kind !== 'audio' && item.file_status !== 'full') {
+      box.innerHTML = `<div class="lb-loading"><span class="spinner"></span> ফোন থেকে আসল ফাইল আনা হচ্ছে…</div>`;
+      try {
+        const ok = await ensureFull(item);
+        if (!ok) {
+          box.innerHTML = `<div class="lb-loading">ফোন সাড়া দেয়নি। ফোনটার সার্ভিস চালু আছে তো?</div>`;
+          return;
+        }
+        if (state.lbItem !== item) return; // এর মধ্যে বন্ধ করে দেওয়া হয়েছে
+        paintMedia(item);
+      } catch (e) {
+        box.innerHTML = `<div class="lb-loading">${esc(e.message)}</div>`;
+      }
+    } else {
+      paintMedia(item);
+    }
   }
 
   function closeLightbox() {
+    const item = state.lbItem;
     $('lightbox').classList.add('hidden');
     $('lb-media').innerHTML = '';
     state.lbItem = null;
+    // প্রিভিউ বন্ধ → সার্ভার/R2 থেকে আসল ফাইলটা মুছে ফেলা হয়
+    releaseIfGallery(item);
   }
 
   async function deleteItem() {
@@ -503,11 +598,17 @@
     });
 
     $('gal-grid').addEventListener('click', (e) => {
-      if (e.target.closest('.tile-dl')) return; // ডাউনলোড বাটনে ক্লিক করলে লাইটবক্স খুলবে না
-      const tile = e.target.closest('.tile');
-      if (!tile) return;
-      const item = state.items.find((i) => i.id === tile.dataset.id);
-      if (item) openLightbox(item);
+      const dl = e.target.closest('.tile-dl');
+      const cell = e.target.closest('.cell');
+      if (!cell) return;
+      const item = state.items.find((i) => i.id === cell.dataset.id);
+      if (!item) return;
+      if (dl) {
+        e.preventDefault();
+        downloadItem(item);
+        return;
+      }
+      openLightbox(item);
     });
 
     $('btn-more').addEventListener('click', () =>
