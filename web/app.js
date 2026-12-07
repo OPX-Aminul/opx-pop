@@ -1,17 +1,23 @@
-/* GhorCam admin panel — talk to the Cloudflare Worker API */
+/* GhorCam admin panel — একাধিক ফোন, অ্যাপের মতো স্ক্রিন */
 (() => {
   'use strict';
 
-  const LS = { server: 'gc_server', token: 'gc_token' };
+  const LS = { server: 'gc_server' };
   const $ = (id) => document.getElementById(id);
 
   const state = {
     server: '',
-    token: '',
-    setup: false,
+    devices: [],
+    device: null,
+    screen: 'camera',
     kind: 'all',
     items: [],
+    camItems: [],
+    micItems: [],
     nextBefore: null,
+    newestTs: 0,
+    freshIds: null,
+    notifBaseline: undefined,
     lbItem: null,
     timer: null,
     watching: null,
@@ -33,9 +39,8 @@
   function fmtTime(ts) {
     const d = new Date(ts);
     const now = new Date();
-    const sameDay = d.toDateString() === now.toDateString();
     const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-    if (sameDay) return time;
+    if (d.toDateString() === now.toDateString()) return time;
     return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)} ${time}`;
   }
 
@@ -63,11 +68,11 @@
   }
 
   function fmtDur(sec) {
-    const s = Number(sec) || 0;
-    if (s < 60) return `${s}s`;
+    const s = Math.max(0, Number(sec) || 0);
     const m = Math.floor(s / 60);
     const r = s % 60;
-    return r ? `${m}m ${r}s` : `${m}m`;
+    if (!m) return `${s} সেকেন্ড`;
+    return r ? `${m} মিনিট ${r} সেকেন্ড` : `${m} মিনিট`;
   }
 
   const esc = (s) =>
@@ -76,9 +81,8 @@
   /* ─────────────────────────────── api ─────────────────────────────── */
 
   async function api(path, opts = {}) {
-    if (!state.server) throw new Error('সার্ভার URL দিন');
+    if (!state.server) throw new Error('সার্ভার URL পাওয়া যায়নি');
     const headers = Object.assign({}, opts.headers || {});
-    if (state.token) headers.authorization = `Bearer ${state.token}`;
     let body = opts.body;
     if (opts.json !== undefined) {
       headers['content-type'] = 'application/json';
@@ -100,73 +104,151 @@
   }
 
   const mediaUrl = (item) => `${state.server}/api/media/${item.id}`;
+  const thumbUrl = (item) => `${state.server}/api/media/${item.id}/thumb`;
 
-  /* ─────────────────────────────── views ───────────────────────────── */
+  /* ─────────────────────────────── হোম ─────────────────────────────── */
 
-  function showMain() {
-    $('view-main').classList.remove('hidden');
-    $('set-server').textContent = state.server;
+  function showHome() {
+    clearInterval(state.timer);
+    state.timer = null;
+    state.device = null;
+    $('view-device').classList.add('hidden');
+    $('view-home').classList.remove('hidden');
+    loadDevices(true).catch(() => {});
     startPolling();
   }
 
-  /* ─────────────────────────────── polling ─────────────────────────────── */
+  async function loadDevices(silent) {
+    const data = await api('/api/admin/devices');
+    state.devices = data.devices || [];
+    renderHome();
 
-  function startPolling() {
-    stopPolling();
-    state.timer = setInterval(async () => {
-      if (document.hidden) return;
-      try {
-        await refreshOverview();
-        await pollGallery();
-        await loadNotifications(true);
-      } catch {
-        /* offline — ignore */
+    if (state.device) {
+      const fresh = state.devices.find((d) => d.id === state.device.id);
+      if (fresh) {
+        state.device = fresh;
+        paintDeviceHeader();
       }
-    }, 8000);
+    }
+    if (!silent) toast('তালিকা আপডেট হয়েছে');
   }
 
-  function stopPolling() {
-    clearInterval(state.timer);
-    state.timer = null;
-    clearInterval(state.watching);
-    state.watching = null;
-  }
-
-  /* ─────────────────────────────── overview ─────────────────────────────── */
-
-  async function refreshOverview() {
+  async function loadOverview() {
     const data = await api('/api/admin/overview');
-    const chip = $('dev-chip');
-    if (data.device && data.device.online) {
-      chip.textContent = `ফোন: অনলাইন · ${fmtAgo(data.device.lastSeen)}`;
-      chip.classList.add('on');
-    } else if (data.device) {
-      chip.textContent = `ফোন: অফলাইন · ${fmtAgo(data.device.lastSeen)}`;
-      chip.classList.remove('on');
+    $('set-server').textContent = state.server;
+    $('set-bytes').textContent = `${fmtBytes(data.bytes)} · ${data.counts.photo} ছবি, ${data.counts.video} ভিডিও, ${data.counts.audio} অডিও`;
+  }
+
+  function deviceSubtitle(d) {
+    const bits = [];
+    if (d.model) bits.push(d.model);
+    const info = d.info || {};
+    if (info.battery >= 0) bits.push(`ব্যাটারি ${info.battery}%`);
+    if (info.network) bits.push(info.network === 'wifi' ? 'ওয়াইফাই' : info.network === 'mobile' ? 'মোবাইল ডাটা' : info.network);
+    return bits.join(' · ');
+  }
+
+  function renderHome() {
+    const list = $('device-list');
+    const online = state.devices.filter((d) => d.online).length;
+
+    $('dev-count').textContent = state.devices.length ? `${state.devices.length} টি ফোন` : '';
+    const chip = $('home-chip');
+    if (state.devices.length) {
+      chip.textContent = `${online}/${state.devices.length} অনলাইন`;
+      chip.classList.toggle('on', online > 0);
     } else {
-      chip.textContent = 'ফোন: এখনো সংযুক্ত হয়নি';
+      chip.textContent = 'ফোন: —';
       chip.classList.remove('on');
     }
 
-    $('set-server').textContent = state.server;
-    $('set-bytes').textContent = `${fmtBytes(data.bytes)} · ${data.counts.photo} ছবি, ${data.counts.video} ভিডিও, ${data.counts.audio} অডিও`;
-    $('set-token-value').textContent = data.deviceToken || '—';
-    $('gal-count').textContent = `${data.counts.photo + data.counts.video + data.counts.audio} আইটেম`;
-    return data;
+    $('device-empty').classList.toggle('hidden', state.devices.length > 0);
+
+    list.innerHTML = state.devices
+      .map((d) => {
+        const c = d.counts || {};
+        return `<button class="device-card${d.online ? ' on' : ''}" data-id="${esc(d.id)}">
+          <span class="dev-dot${d.online ? ' on' : ''}"></span>
+          <span class="dev-main">
+            <span class="dev-label">${esc(d.label || 'আমার ফোন')}</span>
+            <span class="dev-sub">${esc(deviceSubtitle(d) || 'ফোন')}</span>
+            <span class="dev-sub">ছবি ${c.photo || 0} · ভিডিও ${c.video || 0} · অডিও ${c.audio || 0} · নোটিফিকেশন ${d.notifications || 0}</span>
+          </span>
+          <span class="dev-state">
+            <span class="chip${d.online ? ' on' : ''}">${d.online ? 'অনলাইন' : 'অফলাইন'}</span>
+            <span class="muted small">${esc(fmtAgo(d.lastSeen))}</span>
+          </span>
+        </button>`;
+      })
+      .join('');
   }
 
-  /* ─────────────────────────────── gallery ─────────────────────────────── */
+  /* ──────────────────────────── ফোনের স্ক্রিন ──────────────────────────── */
 
-  async function refreshGallery(reset, silent) {
-    const qs = new URLSearchParams({ limit: '30' });
+  function openDevice(id) {
+    const dev = state.devices.find((d) => d.id === id);
+    if (!dev) return;
+    state.device = dev;
+    state.items = [];
+    state.camItems = [];
+    state.micItems = [];
+    state.nextBefore = null;
+    state.newestTs = 0;
+    state.freshIds = null;
+    state.notifBaseline = undefined;
+    state.kind = 'all';
+    document.querySelectorAll('#gal-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.kind === 'all'));
+    $('notif-q').value = '';
+    $('cmd-status').textContent = '';
+    $('mic-status').textContent = '';
+
+    $('view-home').classList.add('hidden');
+    $('view-device').classList.remove('hidden');
+    paintDeviceHeader();
+    switchScreen('camera');
+    startPolling();
+  }
+
+  function paintDeviceHeader() {
+    const d = state.device;
+    if (!d) return;
+    $('dev-name').textContent = d.label || 'আমার ফোন';
+    $('dev-model').textContent = d.model || '';
+    const chip = $('dev-chip');
+    chip.textContent = d.online ? `অনলাইন · ${fmtAgo(d.lastSeen)}` : `অফলাইন · ${fmtAgo(d.lastSeen)}`;
+    chip.classList.toggle('on', !!d.online);
+  }
+
+  function switchScreen(name) {
+    state.screen = name;
+    document.querySelectorAll('.app-icon').forEach((b) => b.classList.toggle('active', b.dataset.screen === name));
+    document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('hidden', s.id !== 'screen-' + name));
+
+    if (name === 'camera') loadCamRecent();
+    if (name === 'gallery') loadGallery(true, true);
+    if (name === 'mic') loadMic();
+    if (name === 'notif') loadNotifications(true);
+  }
+
+  /* ─────────────────────────────── গ্যালারি ─────────────────────────────── */
+
+  function galleryQs(extra) {
+    const qs = new URLSearchParams({ limit: '24', device: state.device.id });
     if (state.kind !== 'all') qs.set('kind', state.kind);
-    if (!reset && state.nextBefore) qs.set('before', String(state.nextBefore));
+    Object.entries(extra || {}).forEach(([k, v]) => qs.set(k, String(v)));
+    return qs;
+  }
+
+  async function loadGallery(reset, silent) {
+    if (!state.device) return;
+    const qs = galleryQs(!reset && state.nextBefore ? { before: state.nextBefore } : {});
     const data = await api('/api/media?' + qs.toString());
     const items = data.items || [];
     if (reset) {
       state.items = items;
       state.nextBefore = data.nextBefore;
       state.newestTs = items.length ? items[0].created_at : 0;
+      state.freshIds = null;
     } else {
       state.items = state.items.concat(items);
       state.nextBefore = data.nextBefore;
@@ -175,21 +257,14 @@
     if (!silent && !reset) toast('আরও লোড হয়েছে');
   }
 
-  /**
-   * লাইভ পোলিং: শুধু নতুন ফাইলগুলো চায় (after=...), তাই D1-এ প্রতি বার
-   * ৩০টা সারি পড়ার বদলে সাধারণত ০ বা ১টা সারি পড়া হয়।
-   */
+  /** লাইভ পোলিং: শুধু নতুন ফাইলগুলো চায় (after=...), তাই D1-এ কম চাপ পড়ে। */
   async function pollGallery() {
-    if (!state.newestTs) {
-      await refreshGallery(true, true);
-      return;
-    }
-    const qs = new URLSearchParams({ after: String(state.newestTs), limit: '50' });
-    if (state.kind !== 'all') qs.set('kind', state.kind);
+    if (!state.device || state.screen !== 'gallery') return;
+    if (!state.newestTs) return loadGallery(true, true);
+    const qs = galleryQs({ after: state.newestTs, limit: 50 });
     const data = await api('/api/media?' + qs.toString());
     const items = data.items || [];
     if (!items.length) return;
-
     state.items = items.concat(state.items);
     state.newestTs = items[0].created_at;
     state.freshIds = new Set(items.map((i) => i.id));
@@ -197,62 +272,108 @@
     toast(`${items.length} টি নতুন ফাইল এসেছে`);
   }
 
-  /** থাম্বনেইলের URL — গ্যালারির গ্রিডে শুধু এটাই লোড হয় (কয়েক KB)। */
-  const thumbUrl = (item) =>
-    `${state.server}/api/media/${item.id}/thumb?t=${encodeURIComponent(state.token)}`;
+  async function loadCamRecent() {
+    if (!state.device) return;
+    const qs = new URLSearchParams({ limit: '8', device: state.device.id });
+    const data = await api('/api/media?' + qs.toString());
+    state.camItems = data.items || [];
+    renderCamRecent();
+  }
+
+  async function pollMic() {
+    if (!state.device) return;
+    if (!state.micItems.length) return loadMic();
+    const qs = new URLSearchParams({
+      limit: '50',
+      kind: 'audio',
+      device: state.device.id,
+      after: String(state.micItems[0].created_at),
+    });
+    const data = await api('/api/media?' + qs.toString());
+    const items = data.items || [];
+    if (!items.length) return;
+    state.micItems = items.concat(state.micItems);
+    renderMic();
+  }
+
+  async function loadMic() {
+    if (!state.device) return;
+    const qs = new URLSearchParams({ limit: '40', kind: 'audio', device: state.device.id });
+    const data = await api('/api/media?' + qs.toString());
+    state.micItems = data.items || [];
+    renderMic();
+  }
+
+  /** একটি টাইলের HTML (থাম্বনেইল + নাম + ডাউনলোড)। */
+  function tileHtml(it) {
+    const fresh = state.freshIds && state.freshIds.has(it.id) ? ' fresh' : '';
+    const label = it.kind === 'photo' ? 'ছবি' : it.kind === 'video' ? 'ভিডিও' : 'অডিও';
+    const dl = `<a class="tile-dl" href="#" data-dl="${esc(it.id)}" title="ডাউনলোড">⬇</a>`;
+
+    if (it.kind === 'video' && !it.thumb_key) {
+      return `<div class="tile audio-tile${fresh}">
+        <span class="big">▶</span>
+        <span class="dur">${esc(fmtTime(it.created_at))}</span>
+        <span class="badge">ভিডিও</span>${dl}
+      </div>`;
+    }
+    if (it.kind === 'audio') {
+      return `<div class="tile audio-tile${fresh}">
+        <span class="big">🎙️</span>
+        <span class="dur">${esc(fmtDur(it.duration))}</span>
+        <span class="badge">অডিও</span>${dl}
+      </div>`;
+    }
+    const src = it.thumb_key || it.source === 'phone_gallery' ? thumbUrl(it) : mediaUrl(it);
+    const badge = it.kind === 'video' ? `▶ ${label}` : label;
+    const tag = it.source === 'phone_gallery' ? ' · ফোন' : '';
+    return `<div class="tile${fresh}">
+      <img loading="lazy" src="${esc(src)}" alt="${esc(label)}" onerror="this.style.opacity=0.2">
+      <span class="badge">${badge}${tag}</span>
+      <span class="time">${esc(fmtTime(it.created_at))}</span>${dl}
+    </div>`;
+  }
+
+  function cellHtml(it) {
+    const name = it.name || (it.kind === 'photo' ? 'ছবি' : it.kind === 'video' ? 'ভিডিও' : 'অডিও');
+    return `<div class="cell" data-id="${esc(it.id)}">
+      ${tileHtml(it)}
+      <div class="cell-name" title="${esc(name)}">${esc(name)}</div>
+    </div>`;
+  }
 
   function renderGallery() {
-    const grid = $('gal-grid');
     $('gal-empty').classList.toggle('hidden', state.items.length > 0);
     $('btn-more').classList.toggle('hidden', !state.nextBefore);
+    $('gal-count').textContent = state.items.length ? `${state.items.length} টি` : '';
+    $('gal-grid').innerHTML = state.items.map(cellHtml).join('');
+  }
 
-    grid.innerHTML = state.items
-      .map((it) => {
-        const label = it.kind === 'photo' ? 'ছবি' : it.kind === 'video' ? 'ভিডিও' : 'অডিও';
-        const tag =
-          it.source === 'motion' ? 'মোশন' : it.source === 'phone_gallery' ? 'ফোন গ্যালারি' : '';
-        const fresh = state.freshIds && state.freshIds.has(it.id) ? ' fresh' : '';
-        const dlBtn = `<a class="tile-dl" href="#" data-dl="${esc(it.id)}" title="ডাউনলোড">⬇</a>`;
+  function renderCamRecent() {
+    $('cam-empty').classList.toggle('hidden', state.camItems.length > 0);
+    $('cam-count').textContent = state.camItems.length ? `${state.camItems.length} টি` : '';
+    $('cam-grid').innerHTML = state.camItems.map(cellHtml).join('');
+  }
 
-        let tile;
-        if (it.kind === 'video' && !it.thumb_key) {
-          // থাম্বনেইল না থাকলে পুরো ভিডিও লোড না করে প্লেসহোল্ডার দেখাই
-          tile = `<div class="tile audio-tile${fresh}">
-            <span class="big">▶</span>
-            <span class="dur">${esc(fmtTime(it.created_at))}</span>
-            <span class="badge">ভিডিও</span>
-            ${dlBtn}
-          </div>`;
-        } else if (it.kind === 'audio') {
-          tile = `<div class="tile audio-tile${fresh}">
-            <span class="big">🎙️</span>
-            <span class="dur">${esc(fmtDur(it.duration))} · ${esc(fmtTime(it.created_at))}</span>
-            <span class="badge">অডিও</span>
-            ${dlBtn}
-          </div>`;
-        } else {
-          const thumb = it.thumb_key || it.source === 'phone_gallery'
-            ? thumbUrl(it)
-            : mediaUrl(it);
-          const badge = it.kind === 'video' ? `▶ ${label}` : label;
-          tile = `<div class="tile${fresh}">
-            <img loading="lazy" src="${esc(thumb)}" alt="${esc(label)}" onerror="this.style.opacity=0.2">
-            <span class="badge">${badge}${tag ? ' · ' + tag : ''}</span>
-            <span class="time">${esc(fmtTime(it.created_at))}</span>
-            ${dlBtn}
-          </div>`;
-        }
-
-        const name = it.name || (it.kind === 'photo' ? 'ছবি' : it.kind === 'video' ? 'ভিডিও' : 'অডিও');
-        return `<div class="cell" data-id="${esc(it.id)}">
-          ${tile}
-          <div class="cell-name" title="${esc(name)}">${esc(name)}</div>
-        </div>`;
-      })
+  function renderMic() {
+    $('mic-empty').classList.toggle('hidden', state.micItems.length > 0);
+    $('mic-count').textContent = state.micItems.length ? `${state.micItems.length} টি` : '';
+    $('mic-list').innerHTML = state.micItems
+      .map(
+        (it) => `<div class="mic-row" data-id="${esc(it.id)}">
+          <span class="mic-play">▶</span>
+          <span class="mic-main">
+            <span class="mic-time">${esc(fmtTime(it.created_at))} · ${esc(fmtDur(it.duration))}</span>
+            <span class="mic-sub muted small">${it.camera === 'front' ? 'সামনের মাইক' : 'শুনতে চাপ দিন'}</span>
+          </span>
+          <a class="btn ghost small" href="#" data-dl="${esc(it.id)}">⬇</a>
+        </div>`,
+      )
       .join('');
   }
 
-  /** গ্যালারির আসল ফাইল দরকার হলে ফোনকে বলে আনি, তারপর অপেক্ষা করি। */
+  /* ─────────────────────── ফাইল আনা / প্রিভিউ / রিলিজ ─────────────────────── */
+
   async function ensureFull(item) {
     if (item.file_status === 'full') return true;
     if (item.source !== 'phone_gallery') return true;
@@ -279,7 +400,6 @@
     return false;
   }
 
-  /** প্রিভিউ/ডাউনলোড শেষ — সার্ভার থেকে আসল ফাইলটা মুছে ফেলি। */
   function releaseIfGallery(item) {
     if (!item || item.source !== 'phone_gallery' || item.file_status !== 'full') return;
     item.file_status = 'thumb';
@@ -291,32 +411,35 @@
       const ok = await ensureFull(item);
       if (!ok) return toast('ফোন সাড়া দেয়নি — অনলাইন কিনা দেখুন');
       const a = document.createElement('a');
-      a.href = mediaUrl(item) + '&dl=1';
+      a.href = mediaUrl(item) + '?dl=1';
       a.download = item.name || `${item.kind}-${item.id}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       toast('ডাউনলোড শুরু হয়েছে');
-      if (item.source === 'phone_gallery') {
-        setTimeout(() => releaseIfGallery(item), 20000);
-      }
+      if (item.source === 'phone_gallery') setTimeout(() => releaseIfGallery(item), 20000);
     } catch (e) {
       toast(e.message);
     }
+  }
+
+  function findItem(id) {
+    return (
+      state.items.find((i) => i.id === id) ||
+      state.camItems.find((i) => i.id === id) ||
+      state.micItems.find((i) => i.id === id) ||
+      null
+    );
   }
 
   /* ─────────────────────────────── lightbox ─────────────────────────────── */
 
   function paintMedia(item) {
     const box = $('lb-media');
-    const src = mediaUrl(item) + '&v=' + Date.now();
-    if (item.kind === 'photo') {
-      box.innerHTML = `<img src="${esc(src)}" alt="ছবি">`;
-    } else if (item.kind === 'video') {
-      box.innerHTML = `<video src="${esc(src)}" controls autoplay playsinline></video>`;
-    } else {
-      box.innerHTML = `<audio src="${esc(src)}" controls autoplay></audio>`;
-    }
+    const src = mediaUrl(item) + '?v=' + Date.now();
+    if (item.kind === 'photo') box.innerHTML = `<img src="${esc(src)}" alt="ছবি">`;
+    else if (item.kind === 'video') box.innerHTML = `<video src="${esc(src)}" controls autoplay playsinline></video>`;
+    else box.innerHTML = `<audio src="${esc(src)}" controls autoplay></audio>`;
   }
 
   async function openLightbox(item) {
@@ -328,7 +451,7 @@
     if (item.camera) parts.push(item.camera === 'front' ? 'সামনের ক্যামেরা' : 'পেছনের ক্যামেরা');
     if (item.source === 'phone_gallery') parts.push('ফোন গ্যালারি');
     $('lb-info').textContent = parts.join(' · ');
-    $('lb-download').href = mediaUrl(item) + '&dl=1';
+    $('lb-download').href = mediaUrl(item) + '?dl=1';
     $('lb-download').setAttribute('download', item.name || `${item.kind}-${item.id}`);
     $('lb-delete').dataset.id = item.id;
     $('lightbox').classList.remove('hidden');
@@ -341,7 +464,7 @@
           box.innerHTML = `<div class="lb-loading">ফোন সাড়া দেয়নি। ফোনটার সার্ভিস চালু আছে তো?</div>`;
           return;
         }
-        if (state.lbItem !== item) return; // এর মধ্যে বন্ধ করে দেওয়া হয়েছে
+        if (state.lbItem !== item) return;
         paintMedia(item);
       } catch (e) {
         box.innerHTML = `<div class="lb-loading">${esc(e.message)}</div>`;
@@ -356,7 +479,6 @@
     $('lightbox').classList.add('hidden');
     $('lb-media').innerHTML = '';
     state.lbItem = null;
-    // প্রিভিউ বন্ধ → সার্ভার/R2 থেকে আসল ফাইলটা মুছে ফেলা হয়
     releaseIfGallery(item);
   }
 
@@ -368,51 +490,59 @@
       await api('/api/media/' + encodeURIComponent(id), { method: 'DELETE' });
       closeLightbox();
       toast('ডিলিট হয়েছে');
-      await refreshGallery(true, true);
-      await refreshOverview();
+      const load = state.screen === 'gallery' ? () => loadGallery(true, true) : state.screen === 'mic' ? loadMic : loadCamRecent;
+      await load();
+      loadDevices(true).catch(() => {});
     } catch (e) {
       toast('ডিলিট হয়নি: ' + e.message);
     }
   }
 
-  /* ─────────────────────────────── commands ─────────────────────────────── */
+  /* ─────────────────────────────── কমান্ড ─────────────────────────────── */
 
-  async function sendCommand(type, camera, duration) {
+  async function sendCommand(type, camera, duration, statusEl) {
+    if (!state.device) return;
     try {
-      const cmd = await api('/api/commands', { method: 'POST', json: { type, camera, duration } });
-      $('cmd-status').textContent = 'কমান্ড পাঠানো হয়েছে — ফোনের সাড়ার অপেক্ষা…';
+      const cmd = await api('/api/commands', {
+        method: 'POST',
+        json: { type, camera, duration, deviceId: state.device.id },
+      });
+      statusEl.textContent = 'কমান্ড পাঠানো হয়েছে — ফোনের সাড়ার অপেক্ষা…';
       toast('কমান্ড পাঠানো হয়েছে');
-      watchCommand(cmd.id);
+      watchCommand(cmd.id, statusEl);
     } catch (e) {
       toast('পাঠানো যায়নি: ' + e.message);
     }
   }
 
-  function watchCommand(id) {
+  function watchCommand(id, statusEl) {
     clearInterval(state.watching);
     const started = Date.now();
+    const deviceId = state.device.id;
     state.watching = setInterval(async () => {
       if (Date.now() - started > 4 * 60 * 1000) {
         clearInterval(state.watching);
-        $('cmd-status').textContent = 'সাড়া পাওয়া যায়নি — ফোন অনলাইন কিনা দেখুন';
+        statusEl.textContent = 'সাড়া পাওয়া যায়নি — ফোন অনলাইন কিনা দেখুন';
         return;
       }
       try {
-        const data = await api('/api/commands?limit=1');
+        const data = await api(`/api/commands?limit=1&device=${encodeURIComponent(deviceId)}`);
         const cmd = data.items && data.items[0];
         if (!cmd || cmd.id !== id) return;
         if (cmd.status === 'done') {
           clearInterval(state.watching);
-          $('cmd-status').textContent = 'সম্পন্ন ✅';
+          statusEl.textContent = 'সম্পন্ন ✅';
           toast('ফাইল চলে এসেছে');
-          await refreshGallery(true, true);
-          await refreshOverview();
+          if (state.screen === 'camera') await loadCamRecent();
+          if (state.screen === 'gallery') await loadGallery(true, true);
+          if (state.screen === 'mic') await loadMic();
+          loadDevices(true).catch(() => {});
         } else if (cmd.status === 'failed' || cmd.status === 'cancelled') {
           clearInterval(state.watching);
-          $('cmd-status').textContent = 'ব্যর্থ: ' + (cmd.error || cmd.status);
+          statusEl.textContent = 'ব্যর্থ: ' + (cmd.error || cmd.status);
           toast('কমান্ড ব্যর্থ: ' + (cmd.error || cmd.status));
         } else if (cmd.status === 'running') {
-          $('cmd-status').textContent = 'ফোন কাজ করছে…';
+          statusEl.textContent = 'ফোন কাজ করছে…';
         }
       } catch {
         /* ignore */
@@ -420,11 +550,12 @@
     }, 2500);
   }
 
-  /* ──────────────────────────── notifications ──────────────────────────── */
+  /* ──────────────────────────── নোটিফিকেশন ──────────────────────────── */
 
   async function loadNotifications(silent) {
+    if (!state.device) return;
     const q = ($('notif-q').value || '').trim();
-    const qs = new URLSearchParams({ limit: '100' });
+    const qs = new URLSearchParams({ limit: '100', device: state.device.id });
     if (q) qs.set('q', q);
     const data = await api('/api/notifications?' + qs.toString());
     const items = data.items || [];
@@ -432,7 +563,7 @@
     if (state.notifBaseline === undefined) state.notifBaseline = Date.now();
     const fresh = items.filter((i) => i.posted_at >= state.notifBaseline).length;
 
-    $('notif-count').textContent = fresh ? `${items.length} টি · ${fresh} নতুন` : `${items.length} টি`;
+    $('notif-count').textContent = fresh ? `${items.length} টি · ${fresh} নতুন` : items.length ? `${items.length} টি` : '';
     $('notif-empty').classList.toggle('hidden', items.length > 0);
 
     $('notif-list').innerHTML = items
@@ -452,9 +583,26 @@
     if (!silent && !items.length && q) toast('কিছু পাওয়া যায়নি');
   }
 
-  let notifSearchTimer = null;
+  /* ─────────────────────────────── polling ─────────────────────────────── */
 
-  /* ─────────────────────────────── boot ─────────────────────────────── */
+  function startPolling() {
+    clearInterval(state.timer);
+    state.timer = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        await loadDevices(true);
+        if (!state.device) return;
+        if (state.screen === 'gallery') await pollGallery();
+        if (state.screen === 'camera') await loadCamRecent();
+        if (state.screen === 'mic') await pollMic();
+        if (state.screen === 'notif') await loadNotifications(true);
+      } catch {
+        /* offline — ignore */
+      }
+    }, 8000);
+  }
+
+  /* ─────────────────────────────── boot / wire ─────────────────────────────── */
 
   function guessServer() {
     const baked = (window.GHORCAM_API || '').trim().replace(/\/+$/, '');
@@ -465,48 +613,37 @@
     return '';
   }
 
-  async function boot() {
-    state.server = guessServer();
-    state.token = '';
-    showMain();
-    try {
-      await refreshOverview();
-      await refreshGallery(true);
-      loadNotifications().catch(() => {});
-    } catch (e) {
-      toast('সার্ভারের সাথে যোগ হচ্ছে না: ' + e.message, 6000);
-    }
-  }
-
-  /* ─────────────────────────────── wiring ─────────────────────────────── */
+  let notifSearchTimer = null;
 
   function wire() {
-    document.querySelectorAll('[data-act="photo"]').forEach((b) =>
-      b.addEventListener('click', () => sendCommand('photo', b.dataset.cam, 0)),
-    );
-    $('btn-video').addEventListener('click', () =>
-      sendCommand('video', 'back', Number($('in-video-dur').value)),
-    );
-    $('btn-audio').addEventListener('click', () =>
-      sendCommand('audio', 'back', Number($('in-audio-dur').value)),
-    );
+    $('btn-back').addEventListener('click', showHome);
 
-    $('gal-tabs').addEventListener('click', (e) => {
-      const t = e.target.closest('.tab');
-      if (!t) return;
-      document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
-      state.kind = t.dataset.kind;
-      state.nextBefore = null;
-      state.newestTs = 0;
-      state.freshIds = null;
-      refreshGallery(true, true).catch((err) => toast(err.message));
+    $('device-list').addEventListener('click', (e) => {
+      const card = e.target.closest('.device-card');
+      if (card) openDevice(card.dataset.id);
     });
 
-    $('gal-grid').addEventListener('click', (e) => {
-      const dl = e.target.closest('.tile-dl');
+    document.querySelectorAll('.app-icon').forEach((b) =>
+      b.addEventListener('click', () => switchScreen(b.dataset.screen)),
+    );
+
+    document.querySelectorAll('[data-act="photo"]').forEach((b) =>
+      b.addEventListener('click', () => sendCommand('photo', b.dataset.cam, 0, $('cmd-status'))),
+    );
+    $('btn-video').addEventListener('click', () =>
+      sendCommand('video', 'back', Number($('in-video-dur').value), $('cmd-status')),
+    );
+    $('btn-audio').addEventListener('click', () =>
+      sendCommand('audio', 'back', Number($('in-audio-dur').value), $('mic-status')),
+    );
+
+    const onGridClick = (e) => {
+      const dl = e.target.closest('[data-dl]');
       const cell = e.target.closest('.cell');
-      if (!cell) return;
-      const item = state.items.find((i) => i.id === cell.dataset.id);
+      const row = e.target.closest('.mic-row');
+      const id = dl ? dl.dataset.dl : cell ? cell.dataset.id : row ? row.dataset.id : null;
+      if (!id) return;
+      const item = findItem(id);
       if (!item) return;
       if (dl) {
         e.preventDefault();
@@ -514,10 +651,24 @@
         return;
       }
       openLightbox(item);
+    };
+    $('gal-grid').addEventListener('click', onGridClick);
+    $('cam-grid').addEventListener('click', onGridClick);
+    $('mic-list').addEventListener('click', onGridClick);
+
+    $('gal-tabs').addEventListener('click', (e) => {
+      const t = e.target.closest('.tab');
+      if (!t) return;
+      document.querySelectorAll('#gal-tabs .tab').forEach((x) => x.classList.toggle('active', x === t));
+      state.kind = t.dataset.kind;
+      state.nextBefore = null;
+      state.newestTs = 0;
+      state.freshIds = null;
+      loadGallery(true, true).catch((err) => toast(err.message));
     });
 
     $('btn-more').addEventListener('click', () =>
-      refreshGallery(false).catch((err) => toast(err.message)),
+      loadGallery(false).catch((err) => toast(err.message)),
     );
 
     $('notif-q').addEventListener('input', () => {
@@ -526,9 +677,9 @@
     });
 
     $('btn-notif-clear').addEventListener('click', async () => {
-      if (!confirm('সব নোটিফিকেশন মুছে ফেলবেন?')) return;
+      if (!confirm('এই ফোনের সব নোটিফিকেশন মুছে ফেলবেন?')) return;
       try {
-        await api('/api/notifications', { method: 'DELETE' });
+        await api('/api/notifications?device=' + encodeURIComponent(state.device.id), { method: 'DELETE' });
         state.notifBaseline = Date.now();
         await loadNotifications();
         toast('মুছে ফেলা হয়েছে');
@@ -545,10 +696,21 @@
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') closeLightbox();
     });
-
   }
 
-  wire();
+  async function boot() {
+    state.server = guessServer();
+    $('view-home').classList.remove('hidden');
+    wire();
+    try {
+      await loadDevices(true);
+      loadOverview().catch(() => {});
+    } catch (e) {
+      toast('সার্ভারের সাথে যোগ হচ্ছে না: ' + e.message, 6000);
+    }
+    startPolling();
+  }
+
   boot().catch((e) => {
     console.error(e);
     toast(e.message, 6000);

@@ -275,9 +275,85 @@ input[readonly] { color: var(--muted); }
   box-shadow: 0 10px 30px rgba(0,0,0,.5); max-width: 90vw; text-align: center;
 }
 
+/* ── ফোনের তালিকা (হোম) ─────────────────────────────── */
+.device-list { display: grid; gap: 10px; margin-top: 14px; }
+.device-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+  text-align: left;
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 14px;
+  color: var(--text);
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.device-card:hover { border-color: #2f4356; background: #1b2531; }
+.device-card.on { border-color: #1d5135; }
+.dev-dot {
+  width: 11px; height: 11px; border-radius: 50%;
+  background: #6b7280; box-shadow: 0 0 0 4px rgba(107,114,128,.14);
+}
+.dev-dot.on { background: var(--accent); box-shadow: 0 0 0 4px rgba(34,197,94,.16); }
+.dev-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.dev-label { font-size: 16px; font-weight: 600; }
+.dev-sub {
+  font-size: 12.5px; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.dev-state { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+
+/* ── ফোনের ভেতরের অ্যাপ আইকন ───────────────────────── */
+.dev-title { display: flex; flex-direction: column; line-height: 1.25; }
+.app-icons { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.app-icon {
+  display: grid; justify-items: center; gap: 6px;
+  background: linear-gradient(160deg, #14251c, var(--panel));
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 16px 8px;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color .15s, color .15s, transform .05s;
+}
+.app-icon:hover { border-color: #2f4356; color: var(--text); }
+.app-icon:active { transform: scale(.98); }
+.app-icon.active { border-color: #1d5135; color: #6ee7a0; background: #0f2418; }
+.ai-ico { font-size: 26px; }
+.ai-label { font-weight: 600; }
+.sub-head { margin: 18px 0 8px; }
+.screen { margin-top: 2px; }
+
+/* ── মাইক ─────────────────────────────────────────── */
+.mic-list { display: grid; gap: 8px; max-height: 420px; overflow-y: auto; }
+.mic-row {
+  display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center;
+  background: var(--panel-2); border: 1px solid var(--line); border-radius: 12px;
+  padding: 10px 12px; cursor: pointer;
+}
+.mic-row:hover { border-color: #2f4356; }
+.mic-play {
+  width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: #0f2418; color: #6ee7a0; border: 1px solid #1d5135; font-size: 13px;
+}
+.mic-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mic-time { font-size: 14px; }
+.mic-row a { text-decoration: none; }
+
 @media (max-width: 560px) {
   .page { padding: 14px 12px 50px; }
   .card { padding: 15px; }
   .gal-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
   h1 { font-size: 19px; }
+  .app-icon { padding: 13px 6px; font-size: 12px; }
+  .ai-ico { font-size: 22px; }
+  .device-card { grid-template-columns: auto 1fr; }
+  .dev-state { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; }
 }

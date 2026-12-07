@@ -146,6 +146,7 @@ const SCHEMA = [
      file_status TEXT NOT NULL DEFAULT 'full',
      full_at INTEGER,
      r2_key TEXT,
+     device_id TEXT,
      created_at INTEGER NOT NULL
    )`,
   `CREATE TABLE IF NOT EXISTS commands (
@@ -154,6 +155,7 @@ const SCHEMA = [
      camera TEXT,
      duration INTEGER NOT NULL DEFAULT 0,
      payload TEXT,
+     device_id TEXT,
      status TEXT NOT NULL,
      error TEXT,
      created_at INTEGER NOT NULL,
@@ -196,11 +198,26 @@ function ensureSchema(env) {
         "ALTER TABLE media ADD COLUMN file_status TEXT NOT NULL DEFAULT 'full'",
         'ALTER TABLE media ADD COLUMN full_at INTEGER',
         'ALTER TABLE commands ADD COLUMN payload TEXT',
+        // একাধিক ফোন: প্রতিটি মিডিয়া/কমান্ড/নোটিফিকেশন কোন ফোনের, সেটা রাখা হয়
+        'ALTER TABLE media ADD COLUMN device_id TEXT',
+        'ALTER TABLE commands ADD COLUMN device_id TEXT',
+        'ALTER TABLE notifications ADD COLUMN device_id TEXT',
       ]) {
         try {
           await env.DB.prepare(alter).run();
         } catch (_) {
           /* কলাম আগেই আছে */
+        }
+      }
+      for (const idx of [
+        'CREATE INDEX IF NOT EXISTS media_device ON media (device_id, created_at DESC)',
+        'CREATE INDEX IF NOT EXISTS commands_device ON commands (device_id, status, created_at)',
+        'CREATE INDEX IF NOT EXISTS notifications_device ON notifications (device_id, posted_at DESC)',
+      ]) {
+        try {
+          await env.DB.prepare(idx).run();
+        } catch (_) {
+          /* ইনডেক্স আগেই আছে */
         }
       }
     })().catch((e) => {
@@ -292,6 +309,15 @@ async function isAdmin(req, env, url) {
   if (!secret) return false;
   const good = await hmac(secret, 'admin:' + exp);
   return timingSafe(good, sig || '');
+}
+
+/**
+ * প্রতিটি ফোন নিজের একটা আইডি পাঠায় (অ্যাপ প্রথমবার নিজেই বানিয়ে রাখে)।
+ * না পাঠালে পুরোনো একক-ফোন সেটআপের 'primary' ধরে নেওয়া হয়।
+ */
+function deviceIdOf(req) {
+  const raw = String(req.headers.get('x-device-id') || '').trim().slice(0, 64);
+  return /^[A-Za-z0-9_-]{4,64}$/.test(raw) ? raw : 'primary';
 }
 
 async function isDevice(req, env) {
@@ -421,19 +447,21 @@ async function handleApi(req, env, url) {
 
     if (p === '/api/device/heartbeat' && method === 'POST') {
       const body = await readJson(req);
-      const label = String(body.label || 'আমার ফোন').slice(0, 80);
+      const model = String(body.model || '').trim().slice(0, 60);
+      const label = String(body.label || model || 'আমার ফোন').slice(0, 80);
       const info = JSON.stringify({
         battery: clampInt(body.battery, -1, 100, -1),
         network: String(body.network || '').slice(0, 40),
         app: String(body.app || '').slice(0, 40),
+        model,
       });
       await env.DB.prepare(
-        `INSERT INTO devices (id, label, info, last_seen) VALUES ('primary', ?1, ?2, ?3)
-         ON CONFLICT(id) DO UPDATE SET label = ?1, info = ?2, last_seen = ?3`,
+        `INSERT INTO devices (id, label, info, last_seen) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(id) DO UPDATE SET label = ?2, info = ?3, last_seen = ?4`,
       )
-        .bind(label, info, now)
+        .bind(deviceIdOf(req), label, info, now)
         .run();
-      return json({ ok: true, serverTime: now }, 200, req, env);
+      return json({ ok: true, deviceId: deviceIdOf(req), serverTime: now }, 200, req, env);
     }
 
     if (p === '/api/device/command' && method === 'GET') {
@@ -443,12 +471,15 @@ async function handleApi(req, env, url) {
       )
         .bind(now, now - COMMAND_TIMEOUT)
         .run();
+      // কমান্ড শুধু নিজের ফোনের জন্যই তোলা হয় (পুরোনো device_id ছাড়া কমান্ডও ধরা হয়)
       const row = await env.DB.prepare(
         `UPDATE commands SET status = 'running', updated_at = ?1
-         WHERE id = (SELECT id FROM commands WHERE status = 'pending' ORDER BY created_at ASC LIMIT 1)
+         WHERE id = (SELECT id FROM commands
+                     WHERE status = 'pending' AND (device_id = ?2 OR device_id IS NULL)
+                     ORDER BY created_at ASC LIMIT 1)
          RETURNING id, type, camera, duration, payload`,
       )
-        .bind(now)
+        .bind(now, deviceIdOf(req))
         .first();
       if (!row) return new Response(null, { status: 204, headers: corsHeaders(req, env) });
       let payload = null;
@@ -507,6 +538,47 @@ async function handleApi(req, env, url) {
 
   if (!(await isAdmin(req, env, url))) {
     return json({ error: 'unauthorized' }, 401, req, env);
+  }
+
+  // একাধিক ফোনের তালিকা — হোম পেজে অনলাইন/অফলাইন ও কাউন্ট দেখাতে
+  if (p === '/api/admin/devices' && method === 'GET') {
+    await releaseStaleFullFiles(env, now);
+    const cutoff = now - NOTIF_RETENTION_DAYS * 86400000;
+    const rows = await env.DB.prepare(
+      `SELECT d.id, d.label, d.info, d.last_seen,
+         (SELECT COUNT(*) FROM media m WHERE m.device_id = d.id) AS media_count,
+         (SELECT COUNT(*) FROM media m WHERE m.device_id = d.id AND m.kind = 'photo') AS photo_count,
+         (SELECT COUNT(*) FROM media m WHERE m.device_id = d.id AND m.kind = 'video') AS video_count,
+         (SELECT COUNT(*) FROM media m WHERE m.device_id = d.id AND m.kind = 'audio') AS audio_count,
+         (SELECT COUNT(*) FROM notifications n WHERE n.device_id = d.id AND n.posted_at >= ?1) AS notif_count
+       FROM devices d ORDER BY d.last_seen DESC`,
+    )
+      .bind(cutoff)
+      .all();
+    const devices = (rows.results || []).map((r) => {
+      let info = null;
+      try {
+        info = r.info ? JSON.parse(r.info) : null;
+      } catch (_) {
+        info = null;
+      }
+      return {
+        id: r.id,
+        label: r.label || 'আমার ফোন',
+        model: (info && info.model) || '',
+        info,
+        lastSeen: r.last_seen,
+        online: now - r.last_seen < 120000,
+        counts: {
+          photo: r.photo_count,
+          video: r.video_count,
+          audio: r.audio_count,
+          total: r.media_count,
+        },
+        notifications: r.notif_count,
+      };
+    });
+    return json({ devices, serverTime: now }, 200, req, env);
   }
 
   if (p === '/api/admin/overview' && method === 'GET') {
@@ -581,7 +653,13 @@ async function handleApi(req, env, url) {
     const before = clampInt(url.searchParams.get('before'), 0, Number.MAX_SAFE_INTEGER, 0);
 
     const params = [cutoff];
-    let sql = 'SELECT id, package, app_label, title, body, posted_at FROM notifications WHERE posted_at >= ?1';
+    const device = (url.searchParams.get('device') || '').trim().slice(0, 64);
+    let sql =
+      'SELECT id, package, app_label, title, body, posted_at, device_id FROM notifications WHERE posted_at >= ?1';
+    if (device) {
+      params.push(device);
+      sql += ` AND device_id = ?${params.length}`;
+    }
     if (before > 0) {
       params.push(before);
       sql += ` AND posted_at < ?${params.length}`;
@@ -609,7 +687,12 @@ async function handleApi(req, env, url) {
   }
 
   if (p === '/api/notifications' && method === 'DELETE') {
-    await env.DB.prepare('DELETE FROM notifications').run();
+    const device = (url.searchParams.get('device') || '').trim().slice(0, 64);
+    if (device) {
+      await env.DB.prepare('DELETE FROM notifications WHERE device_id = ?1').bind(device).run();
+    } else {
+      await env.DB.prepare('DELETE FROM notifications').run();
+    }
     return json({ ok: true }, 200, req, env);
   }
 
@@ -619,12 +702,17 @@ async function handleApi(req, env, url) {
     const before = clampInt(url.searchParams.get('before'), 0, Number.MAX_SAFE_INTEGER, 0);
     const after = clampInt(url.searchParams.get('after'), 0, Number.MAX_SAFE_INTEGER, 0);
     const params = [];
+    const device = (url.searchParams.get('device') || '').trim().slice(0, 64);
     let sql =
-      'SELECT id, kind, mime, size, duration, camera, source, name, thumb_key, file_status, created_at FROM media';
+      'SELECT id, kind, mime, size, duration, camera, source, name, thumb_key, file_status, device_id, created_at FROM media';
     const where = [];
     if (kind && MEDIA_KINDS.has(kind)) {
       params.push(kind);
       where.push(`kind = ?${params.length}`);
+    }
+    if (device) {
+      params.push(device);
+      where.push(`device_id = ?${params.length}`);
     }
     if (before > 0) {
       params.push(before);
@@ -685,12 +773,13 @@ async function handleApi(req, env, url) {
       .first();
     if (!already) {
       await env.DB.prepare(
-        `INSERT INTO commands (id, type, camera, duration, payload, status, created_at, updated_at)
-         VALUES (?1, 'send_media', NULL, 0, ?2, 'pending', ?3, ?3)`,
+        `INSERT INTO commands (id, type, camera, duration, payload, device_id, status, created_at, updated_at)
+         VALUES (?1, 'send_media', NULL, 0, ?2, ?3, 'pending', ?4, ?4)`,
       )
         .bind(
           crypto.randomUUID(),
           JSON.stringify({ mediaId: row.id, deviceMediaId: row.device_media_id, kind: row.kind }),
+          row.device_id || null,
           now,
         )
         .run();
@@ -765,12 +854,20 @@ async function handleApi(req, env, url) {
 
   if (p === '/api/commands' && method === 'GET') {
     const limit = clampInt(url.searchParams.get('limit'), 1, 50, 10);
-    const rows = await env.DB.prepare(
-      `SELECT id, type, camera, duration, status, error, created_at, updated_at
-       FROM commands ORDER BY created_at DESC LIMIT ?1`,
-    )
-      .bind(limit)
-      .all();
+    const device = (url.searchParams.get('device') || '').trim().slice(0, 64);
+    const rows = device
+      ? await env.DB.prepare(
+          `SELECT id, type, camera, duration, status, error, device_id, created_at, updated_at
+           FROM commands WHERE device_id = ?2 ORDER BY created_at DESC LIMIT ?1`,
+        )
+          .bind(limit, device)
+          .all()
+      : await env.DB.prepare(
+          `SELECT id, type, camera, duration, status, error, device_id, created_at, updated_at
+           FROM commands ORDER BY created_at DESC LIMIT ?1`,
+        )
+          .bind(limit)
+          .all();
     return json({ items: rows.results || [] }, 200, req, env);
   }
 
@@ -781,11 +878,12 @@ async function handleApi(req, env, url) {
     const duration = type === 'photo' ? 0 : clampInt(body.duration, 1, 600, 10);
     const camera = body.camera === 'front' ? 'front' : 'back';
     const id = crypto.randomUUID();
+    const deviceId = String(body.deviceId || '').trim().slice(0, 64) || null;
     await env.DB.prepare(
-      `INSERT INTO commands (id, type, camera, duration, status, created_at, updated_at)
-       VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?5)`,
+      `INSERT INTO commands (id, type, camera, duration, device_id, status, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, 'pending', ?6, ?6)`,
     )
-      .bind(id, type, camera, duration, now)
+      .bind(id, type, camera, duration, deviceId, now)
       .run();
     return json({ id, type, camera, duration, status: 'pending' }, 200, req, env);
   }
@@ -822,9 +920,9 @@ async function deviceNotifications(req, env, now) {
     stmts.push(
       env.DB.prepare(
         `INSERT INTO notifications (id, package, app_label, title, body, posted_at, device_id, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'primary', ?7)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT(id) DO NOTHING`,
-      ).bind(id, pkg, app, title, text, postedAt, now),
+      ).bind(id, pkg, app, title, text, postedAt, deviceIdOf(req), now),
     );
   }
   if (stmts.length) await env.DB.batch(stmts);
@@ -880,10 +978,13 @@ async function deviceThumbUpload(req, env, url, now) {
   const origSize = clampInt(url.searchParams.get('size'), 0, Number.MAX_SAFE_INTEGER, 0);
   const ct = (req.headers.get('content-type') || 'image/jpeg').split(';')[0].trim();
 
+  const devId = deviceIdOf(req);
+
+  // ফোন বদলালে MediaStore আইডি একই হতে পারে, তাই ফোনের আইডিসহ মেলানো হয়
   const existing = await env.DB.prepare(
-    'SELECT id FROM media WHERE device_media_id = ?1 LIMIT 1',
+    'SELECT id FROM media WHERE device_media_id = ?1 AND device_id IS ?2 LIMIT 1',
   )
-    .bind(deviceMediaId)
+    .bind(deviceMediaId, devId)
     .first();
 
   const id = existing ? existing.id : crypto.randomUUID();
@@ -899,10 +1000,10 @@ async function deviceThumbUpload(req, env, url, now) {
       .run();
   } else {
     await env.DB.prepare(
-      `INSERT INTO media (id, kind, mime, size, duration, camera, source, name, device_media_id, thumb_key, r2_key, file_status, created_at)
-       VALUES (?1, ?2, ?3, ?4, ?5, NULL, 'phone_gallery', ?6, ?7, ?8, NULL, 'thumb', ?9)`,
+      `INSERT INTO media (id, kind, mime, size, duration, camera, source, name, device_media_id, thumb_key, r2_key, file_status, device_id, created_at)
+       VALUES (?1, ?2, ?3, ?4, ?5, NULL, 'phone_gallery', ?6, ?7, ?8, NULL, 'thumb', ?9, ?10)`,
     )
-      .bind(id, kind, origMime, origSize, duration, name, deviceMediaId, thumbKey, postedAt)
+      .bind(id, kind, origMime, origSize, duration, name, deviceMediaId, thumbKey, devId, postedAt)
       .run();
   }
 
@@ -970,10 +1071,10 @@ async function deviceUpload(req, env, url, now) {
   });
 
   await env.DB.prepare(
-    `INSERT INTO media (id, kind, mime, size, duration, camera, source, r2_key, created_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
+    `INSERT INTO media (id, kind, mime, size, duration, camera, source, r2_key, device_id, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
   )
-    .bind(id, kind, ctHeader, obj.size, duration, camera, source, key, now)
+    .bind(id, kind, ctHeader, obj.size, duration, camera, source, key, deviceIdOf(req), now)
     .run();
 
   if (commandId) {

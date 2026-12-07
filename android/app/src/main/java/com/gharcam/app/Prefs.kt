@@ -18,8 +18,25 @@ class Prefs(context: Context) {
         set(value) = sp.edit().putString("token", value).apply()
 
     var deviceLabel: String
-        get() = sp.getString("label", "আমার ফোন") ?: "আমার ফোন"
+        get() = sp.getString("label", "") ?: ""
         set(value) = sp.edit().putString("label", value).apply()
+
+    /**
+     * এই ফোনের নিজের আইডি — প্রথমবার নিজেই বানিয়ে রাখে।
+     * একই APK দুই ফোনে ইনস্টল হলেও প্যানেলে দুটো আলাদা ফোন হিসেবে দেখায়।
+     */
+    val deviceId: String
+        get() {
+            val saved = sp.getString("device_id", "") ?: ""
+            if (saved.isNotBlank()) return saved
+            val created = java.util.UUID.randomUUID().toString().replace("-", "").take(24)
+            sp.edit().putString("device_id", created).apply()
+            return created
+        }
+
+    /** ফোনের মডেল — প্যানেলে তালিকায় দেখানোর জন্য। */
+    val deviceModel: String
+        get() = (android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL).trim()
 
     var autoStart: Boolean
         get() = sp.getBoolean("autostart", true)

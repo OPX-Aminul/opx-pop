@@ -30,6 +30,8 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         conn.connectTimeout = 15000
         conn.readTimeout = 180000
         conn.setRequestProperty("X-Device-Token", prefs.deviceToken)
+        // নিজের ফোনের আইডি — প্যানেলে একাধিক ফোন আলাদা করে চেনার জন্য
+        conn.setRequestProperty("X-Device-Id", prefs.deviceId)
         conn.setRequestProperty("Accept", "application/json")
         conn.setRequestProperty("User-Agent", "GhorCam/1.0 Android/" + Build.VERSION.RELEASE)
         return conn
@@ -49,7 +51,8 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             val body = JSONObject()
-                .put("label", prefs.deviceLabel)
+                .put("label", prefs.deviceLabel.ifBlank { prefs.deviceModel })
+                .put("model", prefs.deviceModel)
                 .put("battery", batteryLevel())
                 .put("network", networkType())
                 .put("app", "1.0")

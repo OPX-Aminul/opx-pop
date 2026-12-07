@@ -473,5 +473,84 @@ check('open mode off: admin gate back to 401', r.status === 401, r.status);
 r = await call('/api/open/device-token', { method: 'POST' });
 check('open mode off: token endpoint hidden', r.status === 404, r.status);
 
+console.log('\n10. একাধিক ফোন (দরজা + জানালা)');
+const doorHdr = { 'x-device-id': 'doorphone01' };
+const winHdr = { 'x-device-id': 'windowphone2' };
+
+r = await call('/api/device/heartbeat', {
+  method: 'POST',
+  device: freshDevice,
+  headers: doorHdr,
+  body: JSON.stringify({ label: 'দরজার ফোন', model: 'Redmi Note 10' }),
+});
+check('door phone heartbeat keeps its own id', r.status === 200 && r.json.deviceId === 'doorphone01', r.json);
+
+r = await call('/api/device/heartbeat', {
+  method: 'POST',
+  device: freshDevice,
+  headers: winHdr,
+  body: JSON.stringify({ label: 'জানালার ফোন', model: 'Samsung A14' }),
+});
+check('window phone heartbeat', r.status === 200 && r.json.deviceId === 'windowphone2', r.json);
+
+r = await call('/api/admin/devices', { token: newToken });
+const devList = r.json.devices || [];
+check(
+  'phone list has both phones with model names',
+  r.status === 200 &&
+    devList.some((d) => d.id === 'doorphone01' && d.model === 'Redmi Note 10') &&
+    devList.some((d) => d.id === 'windowphone2' && d.model === 'Samsung A14'),
+  devList.map((d) => [d.id, d.model]),
+);
+check('both phones show online', devList.filter((d) => d.online).length >= 2, devList.map((d) => d.online));
+
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({ type: 'photo', camera: 'front', deviceId: 'windowphone2' }),
+});
+check('command queued for window phone', r.status === 200, r.json);
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone does not get the window command', r.status === 204, r.status);
+
+r = await call('/api/device/command', { device: freshDevice, headers: winHdr });
+check('window phone gets its own command', r.status === 200 && r.json.camera === 'front', r.json);
+
+r = await call('/api/device/media?kind=photo&camera=back', {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'image/jpeg' },
+  body: fakeJpeg,
+});
+check('door phone uploads a photo', r.status === 200, r.json);
+const doorPhoto = r.json.id;
+
+r = await call('/api/media?device=doorphone01', { token: newToken });
+check('door gallery shows only its own photo', r.json.items.length === 1 && r.json.items[0].id === doorPhoto, r.json.items.length);
+
+r = await call('/api/media?device=windowphone2', { token: newToken });
+check('window gallery is empty', r.json.items.length === 0, r.json.items.length);
+
+r = await call('/api/device/notifications', {
+  method: 'POST',
+  device: freshDevice,
+  headers: winHdr,
+  body: JSON.stringify({
+    items: [{ id: 'w1', package: 'com.sensor.window', app: 'Window Sensor', title: 'Motion', postedAt: Date.now() }],
+  }),
+});
+check('window phone sends a notification', r.status === 200, r.json);
+
+r = await call('/api/notifications?device=windowphone2', { token: newToken });
+check('window notifications listed separately', r.json.items.length === 1 && r.json.items[0].package === 'com.sensor.window', r.json.items);
+
+r = await call('/api/notifications?device=doorphone01', { token: newToken });
+check('door phone has no window notification', !r.json.items.some((i) => i.package === 'com.sensor.window'), r.json.items.length);
+
+r = await call('/api/admin/devices', { token: newToken });
+const doorDev = r.json.devices.find((d) => d.id === 'doorphone01');
+check('door phone counts its own photo', doorDev && doorDev.counts.photo >= 1, doorDev);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

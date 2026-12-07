@@ -80,7 +80,7 @@ class MainActivity : Activity() {
 
         inServer.setText(prefs.serverUrl)
         inToken.setText(prefs.deviceToken)
-        inLabel.setText(prefs.deviceLabel)
+        inLabel.setText(prefs.deviceLabel.ifBlank { prefs.deviceModel })
         chkAuto.isChecked = prefs.autoStart
 
         chkMotion = findViewById(R.id.chk_motion)
@@ -162,7 +162,7 @@ class MainActivity : Activity() {
 
         prefs.serverUrl = server
         prefs.deviceToken = token
-        prefs.deviceLabel = inLabel.text.toString().trim().ifBlank { "আমার ফোন" }
+        prefs.deviceLabel = inLabel.text.toString().trim().ifBlank { prefs.deviceModel }
         prefs.autoStart = chkAuto.isChecked
         prefs.motionCapture = chkMotion.isChecked
         prefs.motionFilter = inMotionFilter.text.toString().trim()
