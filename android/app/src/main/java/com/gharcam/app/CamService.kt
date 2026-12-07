@@ -1,0 +1,483 @@
+package com.gharcam.app
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FallbackStrategy
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * সবসময় চলা ফোরগ্রাউন্ড সার্ভিস:
+ *  - সার্ভারে হার্টবিট পাঠায় (ফোন অনলাইন কিনা বোঝা যায়)
+ *  - প্রতি ৪ সেকেন্ডে নতুন কমান্ড খোঁজে
+ *  - কমান্ড পেলে ছবি/ভিডিও/অডিও তুলে R2-তে আপলোড করে
+ */
+class CamService : Service() {
+
+    companion object {
+        const val ACTION_START = "com.gharcam.app.action.START"
+        const val ACTION_STOP = "com.gharcam.app.action.STOP"
+        private const val CHANNEL_ID = "gharcam_service"
+        private const val NOTIF_ID = 1001
+
+        @Volatile
+        var running: Boolean = false
+            private set
+
+        fun intent(ctx: Context, action: String): Intent =
+            Intent(ctx, CamService::class.java).setAction(action)
+    }
+
+    private lateinit var prefs: Prefs
+    private lateinit var api: Api
+    private lateinit var notifManager: NotificationManager
+
+    private var scope: CoroutineScope? = null
+    private var pollJob: Job? = null
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var provider: ProcessCameraProvider? = null
+
+    private val lifecycleOwner = ServiceLifecycleOwner()
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        api = Api(this, prefs)
+        notifManager = getSystemService(NotificationManager::class.java)
+        createChannel()
+        lifecycleOwner.toResumed()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            AppLog.add("সার্ভিস বন্ধ করা হলো")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (!startForegroundSafe("কমান্ডের অপেক্ষায়…")) {
+            AppLog.add("ফোরগ্রাউন্ড সার্ভিস শুরু করা যায়নি — পারমিশন দিন")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (!running) {
+            running = true
+            ServiceState.status = "চালু — কমান্ডের অপেক্ষায়"
+            AppLog.add("সার্ভিস চালু হয়েছে")
+            acquireWakeLock()
+            startLoop()
+        }
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        running = false
+        ServiceState.status = "বন্ধ"
+        pollJob?.cancel()
+        scope?.cancel()
+        scope = null
+        try {
+            provider?.unbindAll()
+        } catch (_: Exception) {
+        }
+        provider = null
+        lifecycleOwner.toDestroyed()
+        releaseWakeLock()
+        super.onDestroy()
+    }
+
+    /* ───────────────────────────── notification ───────────────────────────── */
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val ch = NotificationChannel(
+                CHANNEL_ID,
+                "ক্যামেরা সার্ভিস",
+                NotificationManager.IMPORTANCE_LOW,
+            )
+            ch.description = "ঘর ক্যামেরা সবসময় চালু রাখার নোটিফিকেশন"
+            ch.setShowBadge(false)
+            notifManager.createNotificationChannel(ch)
+        }
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val open = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val stop = PendingIntent.getService(
+            this,
+            1,
+            intent(this, ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle("ঘর ক্যামেরা চালু আছে")
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_stat_cam)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setContentIntent(open)
+            .addAction(0, "বন্ধ করুন", stop)
+            .build()
+    }
+
+    private fun startForegroundSafe(text: String): Boolean {
+        return try {
+            val notif = buildNotification(text)
+            if (Build.VERSION.SDK_INT >= 30) {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIF_ID,
+                    notif,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+                )
+            } else {
+                startForeground(NOTIF_ID, notif)
+            }
+            true
+        } catch (e: Exception) {
+            AppLog.add("notif error: ${e.message}")
+            false
+        }
+    }
+
+    private fun updateNotif(text: String) {
+        try {
+            notifManager.notify(NOTIF_ID, buildNotification(text))
+        } catch (_: Exception) {
+        }
+    }
+
+    /* ──────────────────────────────── loop ──────────────────────────────── */
+
+    private fun startLoop() {
+        val newScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        scope = newScope
+        var lastBeat = 0L
+        pollJob = newScope.launch {
+            while (isActive) {
+                try {
+                    if (System.currentTimeMillis() - lastBeat > 20_000L) {
+                        lastBeat = System.currentTimeMillis()
+                        val ok = withContext(Dispatchers.IO) { api.heartbeat() }
+                        if (!ok) AppLog.add("হার্টবিট ব্যর্থ — সার্ভার/ইন্টারনেট দেখুন")
+                        // নোটিফিকেশন কিউতে জমে থাকা আইটেম পাঠিয়ে দিই
+                        NotifQueue.flushAsync(this@CamService)
+                    }
+
+                    val cmd = withContext(Dispatchers.IO) { api.nextCommand() }
+                    if (cmd != null) {
+                        runCommand(cmd)
+                        updateNotif("কমান্ডের অপেক্ষায়…")
+                        ServiceState.status = "চালু — কমান্ডের অপেক্ষায়"
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    AppLog.add("লুপ ত্রুটি: ${e.message}")
+                }
+                delay(4_000)
+            }
+        }
+    }
+
+    private suspend fun runCommand(cmd: Api.Command) {
+        val label = when (cmd.type) {
+            "photo" -> "ছবি"
+            "video" -> "ভিডিও"
+            "audio" -> "ভয়েস"
+            else -> cmd.type
+        }
+        val secs = if (cmd.type == "photo") 0 else cmd.duration.coerceIn(2, 600)
+        AppLog.add("কমান্ড পেয়েছি: $label ${if (secs > 0) "${secs}s" else ""} (${cmd.camera})")
+        ServiceState.status = "কাজ করছে: $label"
+        updateNotif("চলছে: $label…")
+
+        try {
+            val pair: Pair<Boolean, String?> = when (cmd.type) {
+                "photo" -> {
+                    val file = capturePhoto(lensOf(cmd.camera))
+                    val res = withContext(Dispatchers.IO) {
+                        api.upload(file, "image/jpeg", "photo", 0, cmd.camera, cmd.id)
+                    }
+                    file.delete()
+                    res
+                }
+
+                "video" -> {
+                    val file = recordVideo(lensOf(cmd.camera), secs)
+                    val res = withContext(Dispatchers.IO) {
+                        api.upload(file, "video/mp4", "video", secs, cmd.camera, cmd.id)
+                    }
+                    file.delete()
+                    res
+                }
+
+                "audio" -> {
+                    val file = recordAudio(secs)
+                    val res = withContext(Dispatchers.IO) {
+                        api.upload(file, "audio/mp4", "audio", secs, null, cmd.id)
+                    }
+                    file.delete()
+                    res
+                }
+
+                else -> false to "unknown command"
+            }
+
+            if (pair.first) {
+                AppLog.add("আপলোড সম্পন্ন ✅ ($label)")
+            } else {
+                AppLog.add("ব্যর্থ ❌ ($label): ${pair.second}")
+                api.finishCommand(cmd.id, false, pair.second)
+            }
+        } catch (e: Exception) {
+            AppLog.add("ক্যাপচার ব্যর্থ ❌ ($label): ${e.message}")
+            api.finishCommand(cmd.id, false, e.message)
+            try {
+                provider?.unbindAll()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun lensOf(camera: String?): Int =
+        if (camera == "front") CameraSelector.LENS_FACING_FRONT else CameraSelector.LENS_FACING_BACK
+
+    private fun hasPermission(perm: String): Boolean =
+        ContextCompat.checkSelfPermission(this, perm) == PackageManager.PERMISSION_GRANTED
+
+    /* ──────────────────────────────── camera ──────────────────────────────── */
+
+    private suspend fun awaitProvider(): ProcessCameraProvider = suspendCancellableCoroutine { cont ->
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener(
+            {
+                try {
+                    cont.resume(future.get())
+                } catch (e: Exception) {
+                    cont.resumeWithException(e)
+                }
+            },
+            ContextCompat.getMainExecutor(this),
+        )
+    }
+
+    private suspend fun capturePhoto(lensFacing: Int): File = withContext(Dispatchers.Main) {
+        if (!hasPermission(Manifest.permission.CAMERA)) throw IllegalStateException("ক্যামেরা পারমিশন নেই")
+        val cam = awaitProvider()
+        provider = cam
+        cam.unbindAll()
+
+        val imageCapture = ImageCapture.Builder()
+            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+            .build()
+        val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
+        cam.bindToLifecycle(lifecycleOwner, selector, imageCapture)
+
+        val file = File(cacheDir, "photo_${System.currentTimeMillis()}.jpg")
+        val opts = ImageCapture.OutputFileOptions.Builder(file).build()
+        suspendCancellableCoroutine<Unit> { cont ->
+            imageCapture.takePicture(
+                opts,
+                ContextCompat.getMainExecutor(this@CamService),
+                object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        if (cont.isActive) cont.resumeWithException(exception)
+                    }
+                },
+            )
+        }
+        cam.unbindAll()
+        if (!file.exists() || file.length() == 0L) throw IllegalStateException("ছবি তৈরি হয়নি")
+        file
+    }
+
+    private suspend fun recordVideo(lensFacing: Int, seconds: Int): File = withContext(Dispatchers.Main) {
+        if (!hasPermission(Manifest.permission.CAMERA)) throw IllegalStateException("ক্যামেরা পারমিশন নেই")
+        val cam = awaitProvider()
+        provider = cam
+        cam.unbindAll()
+
+        val recorder = Recorder.Builder()
+            .setQualitySelector(
+                QualitySelector.fromOrderedList(
+                    listOf(Quality.HD, Quality.SD, Quality.HIGHEST),
+                    FallbackStrategy.lowerQualityOrHigherThan(Quality.SD),
+                ),
+            )
+            .build()
+        val videoCapture = VideoCapture.withOutput(recorder)
+        val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
+        cam.bindToLifecycle(lifecycleOwner, selector, videoCapture)
+
+        val file = File(cacheDir, "video_${System.currentTimeMillis()}.mp4")
+        val opts = FileOutputOptions.Builder(file).build()
+        val base = recorder.prepareRecording(this@CamService, opts)
+        val pending = if (hasPermission(Manifest.permission.RECORD_AUDIO)) base.withAudioEnabled() else base
+
+        val done = CompletableDeferred<String?>()
+        val recording = pending.start(ContextCompat.getMainExecutor(this@CamService)) { event ->
+            if (event is VideoRecordEvent.Finalize) {
+                if (event.hasError()) {
+                    val cause = event.cause?.message
+                    done.complete(cause ?: "video error ${event.error}")
+                } else {
+                    done.complete(null)
+                }
+            }
+        }
+
+        delay(seconds * 1000L)
+        recording.stop()
+
+        val err = withTimeoutOrNull(45_000L) { done.await() }
+        cam.unbindAll()
+        if (err != null) {
+            file.delete()
+            throw IllegalStateException(err)
+        }
+        if (!file.exists() || file.length() == 0L) throw IllegalStateException("ভিডিও ফাইল খালি")
+        file
+    }
+
+    /* ──────────────────────────────── audio ──────────────────────────────── */
+
+    private suspend fun recordAudio(seconds: Int): File = withContext(Dispatchers.IO) {
+        if (!hasPermission(Manifest.permission.RECORD_AUDIO)) {
+            throw IllegalStateException("মাইক পারমিশন নেই")
+        }
+        val file = File(cacheDir, "audio_${System.currentTimeMillis()}.m4a")
+        val recorder = MediaRecorder()
+        try {
+            recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            recorder.setAudioEncodingBitRate(64_000)
+            recorder.setAudioSamplingRate(44_100)
+            recorder.setOutputFile(file.absolutePath)
+            recorder.prepare()
+            recorder.start()
+            val deadline = System.currentTimeMillis() + seconds * 1000L
+            while (System.currentTimeMillis() < deadline) {
+                delay(500)
+            }
+            recorder.stop()
+        } catch (e: Exception) {
+            try {
+                recorder.reset()
+            } catch (_: Exception) {
+            }
+            try {
+                recorder.release()
+            } catch (_: Exception) {
+            }
+            file.delete()
+            throw IllegalStateException("অডিও রেকর্ডিং ব্যর্থ: ${e.message}")
+        }
+        try {
+            recorder.release()
+        } catch (_: Exception) {
+        }
+        if (!file.exists() || file.length() == 0L) throw IllegalStateException("অডিও ফাইল খালি")
+        file
+    }
+
+    /* ─────────────────────────────── wake lock ─────────────────────────────── */
+
+    private fun acquireWakeLock() {
+        try {
+            val pm = getSystemService(PowerManager::class.java)
+            if (wakeLock == null) {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GhorCam::service").apply {
+                    setReferenceCounted(false)
+                }
+            }
+            wakeLock?.let { if (!it.isHeld) it.acquire(10 * 60 * 1000L) }
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun releaseWakeLock() {
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+        }
+        wakeLock = null
+    }
+}
+
+/** CameraX-এর জন্য সার্ভিসের নিজের লাইফসাইকল। */
+private class ServiceLifecycleOwner : LifecycleOwner {
+    private val registry = LifecycleRegistry(this)
+    override val lifecycle: Lifecycle get() = registry
+
+    fun toResumed() {
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
+        registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
+    }
+
+    fun toDestroyed() {
+        try {
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
+            registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
+        } catch (_: Exception) {
+        }
+    }
+}

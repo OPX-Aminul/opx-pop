@@ -1,0 +1,716 @@
+/**
+ * GhorCam backend — Cloudflare Worker + D1 + R2
+ *
+ * Roles
+ *  - Admin (web panel):  Authorization: Bearer <token>   (or ?t=<token> for <img>/<video> src)
+ *  - Device (android):   X-Device-Token: <token>
+ *
+ * Bindings: DB (D1), FILES (R2), optional ASSETS (static admin panel)
+ */
+
+const enc = new TextEncoder();
+
+const MEDIA_KINDS = new Set(['photo', 'video', 'audio']);
+const CMD_TYPES = new Set(['photo', 'video', 'audio']);
+const MAX_UPLOAD = 95 * 1024 * 1024; // free plan request body limit is 100 MB
+const SESSION_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days
+const COMMAND_TIMEOUT = 1000 * 60 * 3; // a claimed command must finish in 3 min
+
+const EXT = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/heic': 'heic',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/3gpp': '3gp',
+  'audio/mp4': 'm4a',
+  'audio/mpeg': 'mp3',
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/wav': 'wav',
+  'audio/x-wav': 'wav',
+  'audio/aac': 'aac',
+  'audio/3gpp': '3gp',
+};
+
+/* ------------------------------------------------------------------ utils */
+
+const toHex = (buf) =>
+  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+const fromHex = (hex) => {
+  const out = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < out.length; i++) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+};
+
+const randHex = (bytes = 16) => {
+  const a = new Uint8Array(bytes);
+  crypto.getRandomValues(a);
+  return toHex(a);
+};
+
+const timingSafe = (a, b) => {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
+};
+
+async function hmac(secret, msg) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  return toHex(await crypto.subtle.sign('HMAC', key, enc.encode(msg)));
+}
+
+async function hashPassword(password, saltHex, iterations) {
+  const salt = saltHex || randHex(16);
+  const it = iterations || 120000;
+  const key = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, [
+    'deriveBits',
+  ]);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: fromHex(salt), iterations: it, hash: 'SHA-256' },
+    key,
+    256,
+  );
+  return `${it}:${salt}:${toHex(bits)}`;
+}
+
+async function verifyPassword(password, stored) {
+  if (!stored) return false;
+  const [it, salt] = String(stored).split(':');
+  if (!it || !salt) return false;
+  const got = await hashPassword(password, salt, Number(it));
+  return timingSafe(got, stored);
+}
+
+const clampInt = (v, min, max, fallback = 0) => {
+  if (v === null || v === undefined || v === '') return fallback;
+  const n = Math.floor(Number(v));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(Math.max(n, min), max);
+};
+
+/* ------------------------------------------------------------- cors / json */
+
+function corsHeaders(req, env) {
+  const origin = req.headers.get('origin') || '';
+  const conf = (env.ADMIN_ORIGINS || '*').trim();
+  let allow = '*';
+  if (conf !== '*') {
+    const list = conf.split(',').map((s) => s.trim()).filter(Boolean);
+    allow = list.includes(origin) ? origin : '';
+  }
+  return {
+    'access-control-allow-origin': allow,
+    'access-control-allow-methods': 'GET,POST,DELETE,OPTIONS',
+    'access-control-allow-headers': 'authorization,content-type,x-device-token',
+    'access-control-max-age': '86400',
+    vary: 'Origin',
+  };
+}
+
+const json = (data, status, req, env) =>
+  new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      ...corsHeaders(req, env),
+    },
+  });
+
+/* ---------------------------------------------------------------- schema */
+
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS media (
+     id TEXT PRIMARY KEY,
+     kind TEXT NOT NULL,
+     mime TEXT NOT NULL,
+     size INTEGER NOT NULL DEFAULT 0,
+     duration INTEGER NOT NULL DEFAULT 0,
+     camera TEXT,
+     r2_key TEXT NOT NULL,
+     created_at INTEGER NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS commands (
+     id TEXT PRIMARY KEY,
+     type TEXT NOT NULL,
+     camera TEXT,
+     duration INTEGER NOT NULL DEFAULT 0,
+     status TEXT NOT NULL,
+     error TEXT,
+     created_at INTEGER NOT NULL,
+     updated_at INTEGER NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS devices (
+     id TEXT PRIMARY KEY,
+     label TEXT,
+     info TEXT,
+     last_seen INTEGER NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS notifications (
+     id TEXT PRIMARY KEY,
+     package TEXT NOT NULL,
+     app_label TEXT,
+     title TEXT,
+     body TEXT,
+     posted_at INTEGER NOT NULL,
+     device_id TEXT,
+     created_at INTEGER NOT NULL
+   )`,
+  `CREATE INDEX IF NOT EXISTS media_created ON media (created_at DESC)`,
+  `CREATE INDEX IF NOT EXISTS commands_status ON commands (status, created_at)`,
+  `CREATE INDEX IF NOT EXISTS notifications_posted ON notifications (posted_at DESC)`,
+];
+
+const NOTIF_RETENTION_DAYS = 5;
+
+let schemaPromise = null;
+function ensureSchema(env) {
+  if (!schemaPromise) {
+    schemaPromise = env.DB.batch(SCHEMA.map((s) => env.DB.prepare(s))).catch((e) => {
+      schemaPromise = null;
+      throw e;
+    });
+  }
+  return schemaPromise;
+}
+
+/* ------------------------------------------------------------- settings io */
+
+async function getSetting(env, key) {
+  const row = await env.DB.prepare('SELECT value FROM settings WHERE key = ?1').bind(key).first();
+  return row ? row.value : null;
+}
+
+async function setSetting(env, key, value) {
+  await env.DB.prepare(
+    'INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2',
+  )
+    .bind(key, String(value))
+    .run();
+}
+
+/* ---------------------------------------------------------------- sessions */
+
+async function issueAdminToken(env) {
+  const secret = await getSetting(env, 'session_secret');
+  const exp = Date.now() + SESSION_TTL;
+  const sig = await hmac(secret, 'admin:' + exp);
+  return `${exp}.${sig}`;
+}
+
+async function isAdmin(req, env, url) {
+  let raw = '';
+  const auth = req.headers.get('authorization') || '';
+  const m = /^Bearer\s+(.+)$/i.exec(auth);
+  if (m) raw = m[1].trim();
+  if (!raw && url) raw = url.searchParams.get('t') || '';
+  if (!raw) return false;
+  const [expStr, sig] = raw.split('.');
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp < Date.now()) return false;
+  const secret = await getSetting(env, 'session_secret');
+  if (!secret) return false;
+  const good = await hmac(secret, 'admin:' + exp);
+  return timingSafe(good, sig || '');
+}
+
+async function isDevice(req, env) {
+  const got = req.headers.get('x-device-token') || '';
+  if (!got) return false;
+  const want = await getSetting(env, 'device_token');
+  return !!want && timingSafe(got, want);
+}
+
+/* login throttling (best effort, per isolate) */
+const loginFails = new Map();
+function tooManyFails(ip) {
+  const rec = loginFails.get(ip);
+  if (!rec) return false;
+  if (Date.now() - rec.ts > 1000 * 60 * 10) {
+    loginFails.delete(ip);
+    return false;
+  }
+  return rec.count >= 10;
+}
+function noteFail(ip) {
+  const rec = loginFails.get(ip);
+  if (!rec || Date.now() - rec.ts > 1000 * 60 * 10) loginFails.set(ip, { count: 1, ts: Date.now() });
+  else rec.count += 1;
+}
+
+/* ----------------------------------------------------------------- router */
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const path = url.pathname;
+
+    if (req.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders(req, env) });
+    }
+
+    try {
+      if (path.startsWith('/api/')) {
+        await ensureSchema(env);
+        return await handleApi(req, env, url);
+      }
+      if (path === '/healthz') {
+        return json({ ok: true }, 200, req, env);
+      }
+      if (env.ASSETS) {
+        const res = await env.ASSETS.fetch(req);
+        if (res.status !== 404) return res;
+      }
+      return new Response(LANDING, {
+        headers: { 'content-type': 'text/html; charset=utf-8', ...corsHeaders(req, env) },
+      });
+    } catch (err) {
+      console.error('worker error', err && err.stack ? err.stack : err);
+      return json({ error: String((err && err.message) || err) }, 500, req, env);
+    }
+  },
+};
+
+async function handleApi(req, env, url) {
+  const p = url.pathname;
+  const method = req.method;
+  const now = Date.now();
+
+  /* ---------------------------------------------------------- public ---- */
+
+  if (p === '/api/health' && method === 'GET') {
+    const setup = !!(await getSetting(env, 'admin_hash'));
+    return json({ ok: true, setup, time: now }, 200, req, env);
+  }
+
+  if (p === '/api/setup' && method === 'POST') {
+    if (await getSetting(env, 'admin_hash')) {
+      return json({ error: 'already_setup' }, 409, req, env);
+    }
+    const body = await readJson(req);
+    const password = String(body.password || '');
+    if (password.length < 6) {
+      return json({ error: 'password_too_short', message: 'কমপক্ষে ৬ অক্ষরের পাসওয়ার্ড দিন' }, 400, req, env);
+    }
+    await setSetting(env, 'admin_hash', await hashPassword(password));
+    await setSetting(env, 'session_secret', randHex(32));
+    const deviceToken = randHex(24);
+    await setSetting(env, 'device_token', deviceToken);
+    const token = await issueAdminToken(env);
+    return json({ token, deviceToken }, 200, req, env);
+  }
+
+  if (p === '/api/login' && method === 'POST') {
+    const ip = req.headers.get('cf-connecting-ip') || 'unknown';
+    if (tooManyFails(ip)) {
+      return json({ error: 'too_many_attempts', message: 'অনেকবার ভুল হয়েছে, ১০ মিনিট পরে চেষ্টা করুন' }, 429, req, env);
+    }
+    const body = await readJson(req);
+    const stored = await getSetting(env, 'admin_hash');
+    if (!stored) return json({ error: 'not_setup' }, 409, req, env);
+    if (!(await verifyPassword(String(body.password || ''), stored))) {
+      noteFail(ip);
+      return json({ error: 'bad_password', message: 'পাসওয়ার্ড ভুল' }, 401, req, env);
+    }
+    loginFails.delete(ip);
+    const token = await issueAdminToken(env);
+    const deviceToken = await getSetting(env, 'device_token');
+    return json({ token, deviceToken }, 200, req, env);
+  }
+
+  /* ---------------------------------------------------------- device ---- */
+
+  if (p.startsWith('/api/device/')) {
+    if (!(await isDevice(req, env))) {
+      return json({ error: 'bad_device_token' }, 401, req, env);
+    }
+
+    if (p === '/api/device/heartbeat' && method === 'POST') {
+      const body = await readJson(req);
+      const label = String(body.label || 'আমার ফোন').slice(0, 80);
+      const info = JSON.stringify({
+        battery: clampInt(body.battery, -1, 100, -1),
+        network: String(body.network || '').slice(0, 40),
+        app: String(body.app || '').slice(0, 40),
+      });
+      await env.DB.prepare(
+        `INSERT INTO devices (id, label, info, last_seen) VALUES ('primary', ?1, ?2, ?3)
+         ON CONFLICT(id) DO UPDATE SET label = ?1, info = ?2, last_seen = ?3`,
+      )
+        .bind(label, info, now)
+        .run();
+      return json({ ok: true, serverTime: now }, 200, req, env);
+    }
+
+    if (p === '/api/device/command' && method === 'GET') {
+      await env.DB.prepare(
+        `UPDATE commands SET status = 'failed', error = 'timeout', updated_at = ?1
+         WHERE status = 'running' AND updated_at < ?2`,
+      )
+        .bind(now, now - COMMAND_TIMEOUT)
+        .run();
+      const row = await env.DB.prepare(
+        `UPDATE commands SET status = 'running', updated_at = ?1
+         WHERE id = (SELECT id FROM commands WHERE status = 'pending' ORDER BY created_at ASC LIMIT 1)
+         RETURNING id, type, camera, duration`,
+      )
+        .bind(now)
+        .first();
+      if (!row) return new Response(null, { status: 204, headers: corsHeaders(req, env) });
+      return json(
+        { id: row.id, type: row.type, camera: row.camera || 'back', duration: row.duration },
+        200,
+        req,
+        env,
+      );
+    }
+
+    const doneMatch = /^\/api\/device\/command\/([^/]+)\/complete$/.exec(p);
+    if (doneMatch && method === 'POST') {
+      const body = await readJson(req);
+      const ok = body.ok !== false && !body.error;
+      await env.DB.prepare(
+        `UPDATE commands SET status = ?1, error = ?2, updated_at = ?3 WHERE id = ?4`,
+      )
+        .bind(ok ? 'done' : 'failed', ok ? null : String(body.error || 'failed').slice(0, 300), now, doneMatch[1])
+        .run();
+      return json({ ok: true }, 200, req, env);
+    }
+
+    if (p === '/api/device/media' && method === 'POST') {
+      return await deviceUpload(req, env, url, now);
+    }
+
+    if (p === '/api/device/notifications' && method === 'POST') {
+      return await deviceNotifications(req, env, now);
+    }
+
+    return json({ error: 'not_found' }, 404, req, env);
+  }
+
+  /* ----------------------------------------------------------- admin ---- */
+
+  if (!(await isAdmin(req, env, url))) {
+    return json({ error: 'unauthorized' }, 401, req, env);
+  }
+
+  if (p === '/api/admin/overview' && method === 'GET') {
+    const device = await env.DB.prepare(
+      'SELECT label, info, last_seen FROM devices ORDER BY last_seen DESC LIMIT 1',
+    ).first();
+    const counts = await env.DB.prepare(
+      'SELECT kind, COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM media GROUP BY kind',
+    ).all();
+    const pending = await env.DB.prepare(
+      `SELECT COUNT(*) AS n FROM commands WHERE status IN ('pending', 'running')`,
+    ).first();
+    const notif = await env.DB.prepare(
+      'SELECT COUNT(*) AS n FROM notifications WHERE posted_at >= ?1',
+    )
+      .bind(now - NOTIF_RETENTION_DAYS * 86400000)
+      .first();
+    const byKind = { photo: 0, video: 0, audio: 0 };
+    let bytes = 0;
+    for (const r of counts.results || []) {
+      if (r.kind in byKind) byKind[r.kind] = r.n;
+      bytes += Number(r.bytes || 0);
+    }
+    let info = null;
+    try {
+      info = device && device.info ? JSON.parse(device.info) : null;
+    } catch {
+      info = null;
+    }
+    return json(
+      {
+        device: device
+          ? {
+              label: device.label,
+              lastSeen: device.last_seen,
+              online: now - device.last_seen < 120000,
+              info,
+            }
+          : null,
+        counts: byKind,
+        bytes,
+        pending: pending ? pending.n : 0,
+        notifications: notif ? notif.n : 0,
+        deviceToken: await getSetting(env, 'device_token'),
+      },
+      200,
+      req,
+      env,
+    );
+  }
+
+  if (p === '/api/admin/device-token/rotate' && method === 'POST') {
+    const deviceToken = randHex(24);
+    await setSetting(env, 'device_token', deviceToken);
+    return json({ deviceToken }, 200, req, env);
+  }
+
+  if (p === '/api/admin/password' && method === 'POST') {
+    const body = await readJson(req);
+    const stored = await getSetting(env, 'admin_hash');
+    if (!(await verifyPassword(String(body.currentPassword || ''), stored))) {
+      return json({ error: 'bad_password', message: 'বর্তমান পাসওয়ার্ড ভুল' }, 401, req, env);
+    }
+    if (String(body.newPassword || '').length < 6) {
+      return json({ error: 'password_too_short', message: 'কমপক্ষে ৬ অক্ষর' }, 400, req, env);
+    }
+    await setSetting(env, 'admin_hash', await hashPassword(String(body.newPassword)));
+    await setSetting(env, 'session_secret', randHex(32));
+    return json({ token: await issueAdminToken(env) }, 200, req, env);
+  }
+
+  if (p === '/api/notifications' && method === 'GET') {
+    const limit = clampInt(url.searchParams.get('limit'), 1, 200, 50);
+    const days = clampInt(url.searchParams.get('days'), 1, 30, NOTIF_RETENTION_DAYS);
+    const cutoff = now - days * 86400000;
+    const q = (url.searchParams.get('q') || '').trim();
+    const before = clampInt(url.searchParams.get('before'), 0, Number.MAX_SAFE_INTEGER, 0);
+
+    const params = [cutoff];
+    let sql = 'SELECT id, package, app_label, title, body, posted_at FROM notifications WHERE posted_at >= ?1';
+    if (before > 0) {
+      params.push(before);
+      sql += ` AND posted_at < ?${params.length}`;
+    }
+    if (q) {
+      params.push('%' + q + '%');
+      const i = params.length;
+      sql += ` AND (title LIKE ?${i} OR body LIKE ?${i} OR app_label LIKE ?${i})`;
+    }
+    params.push(limit);
+    sql += ` ORDER BY posted_at DESC LIMIT ?${params.length}`;
+    const rows = await env.DB.prepare(sql).bind(...params).all();
+    const items = rows.results || [];
+    return json(
+      {
+        items,
+        serverTime: now,
+        cutoff,
+        nextBefore: items.length === limit ? items[items.length - 1].posted_at : null,
+      },
+      200,
+      req,
+      env,
+    );
+  }
+
+  if (p === '/api/notifications' && method === 'DELETE') {
+    await env.DB.prepare('DELETE FROM notifications').run();
+    return json({ ok: true }, 200, req, env);
+  }
+
+  if (p === '/api/media' && method === 'GET') {
+    const kind = url.searchParams.get('kind');
+    const limit = clampInt(url.searchParams.get('limit'), 1, 100, 30);
+    const before = clampInt(url.searchParams.get('before'), 0, Number.MAX_SAFE_INTEGER, 0);
+    const params = [];
+    let sql = 'SELECT id, kind, mime, size, duration, camera, created_at FROM media';
+    const where = [];
+    if (kind && MEDIA_KINDS.has(kind)) {
+      params.push(kind);
+      where.push(`kind = ?${params.length}`);
+    }
+    if (before > 0) {
+      params.push(before);
+      where.push(`created_at < ?${params.length}`);
+    }
+    if (where.length) sql += ' WHERE ' + where.join(' AND ');
+    params.push(limit);
+    sql += ` ORDER BY created_at DESC LIMIT ?${params.length}`;
+    const rows = await env.DB.prepare(sql).bind(...params).all();
+    const items = rows.results || [];
+    return json(
+      { items, nextBefore: items.length === limit ? items[items.length - 1].created_at : null },
+      200,
+      req,
+      env,
+    );
+  }
+
+  const mediaMatch = /^\/api\/media\/([^/]+)$/.exec(p);
+  if (mediaMatch && (method === 'GET' || method === 'DELETE')) {
+    const id = mediaMatch[1];
+    const row = await env.DB.prepare('SELECT * FROM media WHERE id = ?1').bind(id).first();
+    if (!row) return json({ error: 'not_found' }, 404, req, env);
+
+    if (method === 'DELETE') {
+      await env.FILES.delete(row.r2_key);
+      await env.DB.prepare('DELETE FROM media WHERE id = ?1').bind(id).run();
+      return json({ ok: true }, 200, req, env);
+    }
+
+    const range = req.headers.get('range');
+    const obj = await env.FILES.get(row.r2_key, range ? { range: req.headers } : undefined);
+    if (!obj) return json({ error: 'object_missing' }, 410, req, env);
+
+    const headers = new Headers(corsHeaders(req, env));
+    headers.set('content-type', row.mime);
+    headers.set('accept-ranges', 'bytes');
+    headers.set('cache-control', 'private, max-age=3600');
+    headers.set('content-disposition', `inline; filename="${row.kind}-${row.id}"`);
+    let status = 200;
+    if (range && obj.range) {
+      const offset = obj.range.offset || 0;
+      const length = obj.range.length || row.size - offset;
+      headers.set('content-range', `bytes ${offset}-${offset + length - 1}/${row.size}`);
+      headers.set('content-length', String(length));
+      status = 206;
+    } else {
+      headers.set('content-length', String(row.size));
+    }
+    return new Response(obj.body, { status, headers });
+  }
+
+  if (p === '/api/commands' && method === 'GET') {
+    const limit = clampInt(url.searchParams.get('limit'), 1, 50, 10);
+    const rows = await env.DB.prepare(
+      `SELECT id, type, camera, duration, status, error, created_at, updated_at
+       FROM commands ORDER BY created_at DESC LIMIT ?1`,
+    )
+      .bind(limit)
+      .all();
+    return json({ items: rows.results || [] }, 200, req, env);
+  }
+
+  if (p === '/api/commands' && method === 'POST') {
+    const body = await readJson(req);
+    const type = String(body.type || '');
+    if (!CMD_TYPES.has(type)) return json({ error: 'bad_type' }, 400, req, env);
+    const duration = type === 'photo' ? 0 : clampInt(body.duration, 1, 600, 10);
+    const camera = body.camera === 'front' ? 'front' : 'back';
+    const id = crypto.randomUUID();
+    await env.DB.prepare(
+      `INSERT INTO commands (id, type, camera, duration, status, created_at, updated_at)
+       VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?5)`,
+    )
+      .bind(id, type, camera, duration, now)
+      .run();
+    return json({ id, type, camera, duration, status: 'pending' }, 200, req, env);
+  }
+
+  const cancelMatch = /^\/api\/commands\/([^/]+)\/cancel$/.exec(p);
+  if (cancelMatch && method === 'POST') {
+    await env.DB.prepare(
+      `UPDATE commands SET status = 'cancelled', updated_at = ?1
+       WHERE id = ?2 AND status = 'pending'`,
+    )
+      .bind(now, cancelMatch[1])
+      .run();
+    return json({ ok: true }, 200, req, env);
+  }
+
+  return json({ error: 'not_found' }, 404, req, env);
+}
+
+async function deviceNotifications(req, env, now) {
+  const body = await readJson(req);
+  const incoming = Array.isArray(body.items) ? body.items.slice(0, 50) : [];
+  if (!incoming.length) return json({ ok: true, stored: 0 }, 200, req, env);
+
+  const cutoff = now - NOTIF_RETENTION_DAYS * 86400000;
+  const stmts = [];
+  for (const it of incoming) {
+    const id = String(it.id || '').slice(0, 80);
+    const pkg = String(it.package || '').slice(0, 120);
+    if (!id || !pkg) continue;
+    const title = String(it.title || '').slice(0, 300);
+    const text = String(it.body || '').slice(0, 2000);
+    const app = String(it.app || '').slice(0, 80);
+    const postedAt = clampInt(it.postedAt, 0, Number.MAX_SAFE_INTEGER, now);
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO notifications (id, package, app_label, title, body, posted_at, device_id, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'primary', ?7)
+         ON CONFLICT(id) DO NOTHING`,
+      ).bind(id, pkg, app, title, text, postedAt, now),
+    );
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+
+  // ৫ দিনের পুরোনো নোটিফিকেশন মুছে ফেলা হয়
+  await env.DB.prepare('DELETE FROM notifications WHERE posted_at < ?1').bind(cutoff).run();
+
+  return json({ ok: true, stored: stmts.length }, 200, req, env);
+}
+
+async function deviceUpload(req, env, url, now) {
+  const kind = String(url.searchParams.get('kind') || '');
+  if (!MEDIA_KINDS.has(kind)) return json({ error: 'bad_kind' }, 400, req, env);
+
+  const len = Number(req.headers.get('content-length') || 0);
+  if (len > MAX_UPLOAD) return json({ error: 'too_large' }, 413, req, env);
+
+  const ctHeader = (req.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!ctHeader) return json({ error: 'missing_content_type' }, 400, req, env);
+  const expected = { photo: 'image/', video: 'video/', audio: 'audio/' }[kind];
+  if (!ctHeader.startsWith(expected)) return json({ error: 'bad_content_type' }, 400, req, env);
+
+  const duration = clampInt(url.searchParams.get('duration'), 0, 3600, 0);
+  const cameraRaw = String(url.searchParams.get('camera') || '');
+  const camera = cameraRaw === 'front' || cameraRaw === 'back' ? cameraRaw : null;
+  const commandId = String(url.searchParams.get('commandId') || '');
+  const notes = String(url.searchParams.get('note') || '').slice(0, 200);
+
+  const ext = EXT[ctHeader] || (ctHeader.split('/')[1] || 'bin').replace(/[^a-z0-9]/g, '');
+  const id = crypto.randomUUID();
+  const day = new Date(now).toISOString().slice(0, 10);
+  const key = `${kind}/${day}/${id}.${ext}`;
+
+  const obj = await env.FILES.put(key, req.body, {
+    httpMetadata: { contentType: ctHeader },
+    customMetadata: { kind, id },
+  });
+
+  await env.DB.prepare(
+    `INSERT INTO media (id, kind, mime, size, duration, camera, r2_key, created_at)
+     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)`,
+  )
+    .bind(id, kind, ctHeader, obj.size, duration, camera, key, now)
+    .run();
+
+  if (commandId) {
+    await env.DB.prepare(
+      `UPDATE commands SET status = 'done', error = NULL, updated_at = ?1 WHERE id = ?2`,
+    )
+      .bind(now, commandId)
+      .run();
+  }
+
+  return json({ id, kind, size: obj.size, note: notes }, 200, req, env);
+}
+
+async function readJson(req) {
+  try {
+    const txt = await req.text();
+    if (!txt) return {};
+    return JSON.parse(txt);
+  } catch {
+    return {};
+  }
+}
+
+const LANDING = `<!doctype html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GhorCam API</title>
+<style>body{font-family:system-ui,sans-serif;background:#0d1117;color:#e6edf3;padding:40px;line-height:1.6}
+code{background:#161b22;padding:2px 6px;border-radius:6px}</style></head>
+<body><h1>GhorCam API চলছে ✅</h1>
+<p>অ্যাডমিন প্যানেল আলাদা ওয়েবসাইট হিসেবে হোস্ট করুন (<code>web/</code> ফোল্ডার) অথবা এই Worker-এ ASSETS বাইন্ডিং দিয়ে deploy করুন।</p>
+<p>হেলথ: <code>/api/health</code></p></body></html>`;

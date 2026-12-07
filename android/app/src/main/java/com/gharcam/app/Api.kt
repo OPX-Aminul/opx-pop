@@ -1,0 +1,187 @@
+package com.gharcam.app
+
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.BatteryManager
+import android.os.Build
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+/** Cloudflare Worker API-র সাথে কথা বলে। */
+class Api(private val ctx: Context, private val prefs: Prefs) {
+
+    data class Command(val id: String, val type: String, val camera: String, val duration: Int)
+
+    private fun open(path: String, method: String): HttpURLConnection {
+        val conn = URL(prefs.serverUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
+        conn.requestMethod = method
+        conn.connectTimeout = 15000
+        conn.readTimeout = 180000
+        conn.setRequestProperty("X-Device-Token", prefs.deviceToken)
+        conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("User-Agent", "GhorCam/1.0 Android/" + Build.VERSION.RELEASE)
+        return conn
+    }
+
+    private fun drain(conn: HttpURLConnection) {
+        try {
+            conn.errorStream?.use { it.readBytes() }
+        } catch (_: Exception) {
+        }
+    }
+
+    /** ফোন বেঁচে আছে — সার্ভার এই সময় দেখে অনলাইন/অফলাইন ঠিক করে। */
+    fun heartbeat(): Boolean {
+        return try {
+            val conn = open("/api/device/heartbeat", "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            val body = JSONObject()
+                .put("label", prefs.deviceLabel)
+                .put("battery", batteryLevel())
+                .put("network", networkType())
+                .put("app", "1.0")
+                .toString()
+            conn.outputStream.use { it.write(body.toByteArray()) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.close()
+                true
+            } else {
+                drain(conn)
+                false
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** পরের কমান্ড নেয় (না থাকলে null)। সার্ভারে কমান্ডটি "running" হয়ে যায়। */
+    fun nextCommand(): Command? {
+        val conn = open("/api/device/command", "GET")
+        val code = conn.responseCode
+        if (code == 204) {
+            conn.disconnect()
+            return null
+        }
+        if (code !in 200..299) {
+            drain(conn)
+            conn.disconnect()
+            return null
+        }
+        val text = conn.inputStream.bufferedReader().use { it.readText() }
+        conn.disconnect()
+        val o = JSONObject(text)
+        return Command(
+            o.getString("id"),
+            o.getString("type"),
+            o.optString("camera", "back"),
+            o.optInt("duration", 0),
+        )
+    }
+
+    fun finishCommand(id: String, ok: Boolean, error: String?) {
+        try {
+            val conn = open("/api/device/command/" + URLEncoder.encode(id, "UTF-8") + "/complete", "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            val body = JSONObject().put("ok", ok).put("error", error ?: JSONObject.NULL).toString()
+            conn.outputStream.use { it.write(body.toByteArray()) }
+            val code = conn.responseCode
+            if (code in 200..299) conn.inputStream?.close() else drain(conn)
+        } catch (_: Exception) {
+        }
+    }
+
+    /** ফাইল R2-তে আপলোড করে। */
+    fun upload(
+        file: File,
+        mime: String,
+        kind: String,
+        durationSec: Int,
+        camera: String?,
+        commandId: String?,
+    ): Pair<Boolean, String?> {
+        var query = "/api/device/media?kind=" + URLEncoder.encode(kind, "UTF-8") +
+            "&duration=" + durationSec
+        if (!camera.isNullOrBlank()) query += "&camera=" + URLEncoder.encode(camera, "UTF-8")
+        if (!commandId.isNullOrBlank()) query += "&commandId=" + URLEncoder.encode(commandId, "UTF-8")
+
+        return try {
+            val conn = open(query, "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", mime)
+            conn.setFixedLengthStreamingMode(file.length())
+            file.inputStream().use { input ->
+                conn.outputStream.use { out -> input.copyTo(out, 64 * 1024) }
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.close()
+                true to null
+            } else {
+                val msg = "HTTP $code"
+                drain(conn)
+                false to msg
+            }
+        } catch (e: Exception) {
+            false to (e.message ?: "upload failed")
+        }
+    }
+
+    /** নোটিফিকেশন ব্যাচ সার্ভারে পাঠায়। */
+    fun pushNotifications(items: org.json.JSONArray): Boolean {
+        if (items.length() == 0) return true
+        return try {
+            val conn = open("/api/device/notifications", "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            val body = JSONObject().put("items", items).toString()
+            conn.outputStream.use { it.write(body.toByteArray()) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.close()
+                true
+            } else {
+                drain(conn)
+                false
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    private fun batteryLevel(): Int {
+        return try {
+            val intent = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = intent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = intent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            if (level >= 0 && scale > 0) (level * 100) / scale else -1
+        } catch (e: Exception) {
+            -1
+        }
+    }
+
+    private fun networkType(): String {
+        return try {
+            val cm = ctx.getSystemService(ConnectivityManager::class.java)
+            val net = cm.activeNetwork
+            val caps = if (net != null) cm.getNetworkCapabilities(net) else null
+            when {
+                caps == null -> "none"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> "other"
+            }
+        } catch (e: Exception) {
+            "unknown"
+        }
+    }
+}

@@ -1,0 +1,218 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B0F14"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="18dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/app_name"
+            android:textColor="#E6EDF3"
+            android:textSize="26sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="ফোনটা চার্জারে দিয়ে ঘরে রেখে সার্ভিস চালু করুন। রিমোট থেকে ছবি, ভিডিও ও ভয়েস রেকর্ড করা যাবে।"
+            android:textColor="#8B9BAB"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/tv_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:background="#121820"
+            android:padding="14dp"
+            android:text="🔴 সার্ভিস বন্ধ"
+            android:textColor="#E6EDF3"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="সার্ভার URL"
+            android:textColor="#8B9BAB"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/in_server"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#121820"
+            android:hint="https://gharcam-api.xxx.workers.dev"
+            android:inputType="textUri"
+            android:padding="13dp"
+            android:singleLine="true"
+            android:textColor="#E6EDF3"
+            android:textColorHint="#4C5D6E"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="ডিভাইস টোকেন"
+            android:textColor="#8B9BAB"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/in_token"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#121820"
+            android:hint="অ্যাডমিন প্যানেল থেকে কপি করুন"
+            android:inputType="text"
+            android:padding="13dp"
+            android:singleLine="true"
+            android:textColor="#E6EDF3"
+            android:textColorHint="#4C5D6E"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="ফোনের নাম"
+            android:textColor="#8B9BAB"
+            android:textSize="13sp" />
+
+        <EditText
+            android:id="@+id/in_label"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#121820"
+            android:hint="আমার ফোন"
+            android:inputType="text"
+            android:padding="13dp"
+            android:singleLine="true"
+            android:textColor="#E6EDF3"
+            android:textColorHint="#4C5D6E"
+            android:textSize="14sp" />
+
+        <CheckBox
+            android:id="@+id/chk_auto"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:checked="true"
+            android:text="ফোন রিস্টার্ট হলে নিজে থেকেই চালু হবে"
+            android:textColor="#C9D6E3"
+            android:textSize="14sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_start"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:backgroundTint="#22C55E"
+                android:text="চালু করুন"
+                android:textColor="#04120A"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btn_stop"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:backgroundTint="#2A1416"
+                android:text="বন্ধ"
+                android:textColor="#FF9D9D" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btn_perms"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:backgroundTint="#17222E"
+                android:text="পারমিশন দিন"
+                android:textColor="#C9D6E3"
+                android:textSize="13sp" />
+
+            <Button
+                android:id="@+id/btn_battery"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:backgroundTint="#17222E"
+                android:text="ব্যাটারি সেভিং বন্ধ"
+                android:textColor="#C9D6E3"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btn_notif"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#17222E"
+            android:text="নোটিফিকেশন অ্যাক্সেস দিন (দরজার সেন্সর অ্যালার্ট)"
+            android:textColor="#C9D6E3"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:text="লগ"
+            android:textColor="#8B9BAB"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/tv_log"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="#121820"
+            android:fontFamily="monospace"
+            android:minHeight="160dp"
+            android:padding="12dp"
+            android:text="এখনো কোনো লগ নেই।"
+            android:textColor="#9FB3C6"
+            android:textSize="11sp" />
+
+        <Button
+            android:id="@+id/btn_clear_log"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:backgroundTint="#17222E"
+            android:text="লগ মুছুন"
+            android:textColor="#8B9BAB"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="মনে রাখবেন: ফোনের স্ক্রিন বন্ধ থাকলেও সার্ভিস চলবে, তাই চার্জারে রাখুন। ফোনে ডাটা/ওয়াইফাই চালু থাকতে হবে।"
+            android:textColor="#6F8296"
+            android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>

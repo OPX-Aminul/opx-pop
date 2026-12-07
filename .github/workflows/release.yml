@@ -1,0 +1,219 @@
+name: Deploy & APK Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      cloudflare_account_id:
+        description: "Cloudflare Account ID (খালি রাখলে repo secret ব্যবহার হবে)"
+        required: false
+      cloudflare_api_token:
+        description: "Cloudflare API Token (খালি রাখলে repo secret ব্যবহার হবে)"
+        required: false
+      admin_password:
+        description: "অ্যাডমিন পাসওয়ার্ড (প্রথম সেটআপ + ডিভাইস টোকেন দেখাতে)"
+        required: false
+      release_tag:
+        description: "রিলিজ ট্যাগ — একই ট্যাগে প্রতিবার APK আপডেট হবে"
+        required: false
+        default: "latest"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ghorcam-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 1) Cloudflare টোকেন যাচাই ও অ্যাকাউন্ট নিশ্চিত
+        id: cf
+        env:
+          IN_ACCOUNT: ${{ inputs.cloudflare_account_id }}
+          IN_TOKEN: ${{ inputs.cloudflare_api_token }}
+          SECRET_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SECRET_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          account="$(echo "${IN_ACCOUNT:-$SECRET_ACCOUNT}" | tr -d '[:space:]')"
+          token="$(echo "${IN_TOKEN:-$SECRET_TOKEN}" | tr -d '[:space:]')"
+
+          if [ -z "$token" ]; then
+            echo "::error::Cloudflare API Token দিন — workflow input অথবা CLOUDFLARE_API_TOKEN secret"
+            exit 1
+          fi
+          echo "::add-mask::$token"
+          echo "::add-mask::$account"
+
+          status=$(curl -s -H "Authorization: Bearer $token" \
+            https://api.cloudflare.com/client/v4/user/tokens/verify | jq -r '.result.status // "invalid"')
+          echo "টোকেন স্ট্যাটাস: $status"
+          if [ "$status" != "active" ]; then
+            echo "::error::Cloudflare টোকেন সক্রিয় নয় ($status)"
+            exit 1
+          fi
+
+          if [ -z "$account" ]; then
+            account=$(curl -s -H "Authorization: Bearer $token" \
+              https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id // empty')
+          fi
+          if [ -z "$account" ]; then
+            echo "::error::Account ID পাওয়া যায়নি"
+            exit 1
+          fi
+
+          acc_name=$(curl -s -H "Authorization: Bearer $token" \
+            "https://api.cloudflare.com/client/v4/accounts/$account" | jq -r '.result.name // "unknown"')
+          echo "অ্যাকাউন্ট: $acc_name ($account)"
+
+          {
+            echo "token=$token"
+            echo "account=$account"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 2) D1 + R2 সেটআপ এবং Worker ডিপ্লয়
+        id: deploy
+        working-directory: worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ steps.cf.outputs.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ steps.cf.outputs.account }}
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+
+          echo "— D1 ডাটাবেস চেক —"
+          db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="gharcam-db") | .uuid' | head -1 || true)
+          if [ -z "$db_id" ] || [ "$db_id" = "null" ]; then
+            echo "D1 তৈরি করা হচ্ছে…"
+            npx wrangler d1 create gharcam-db || true
+            db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="gharcam-db") | .uuid' | head -1 || true)
+          fi
+          if [ -z "$db_id" ] || [ "$db_id" = "null" ]; then
+            echo "::error::D1 ডাটাবেস তৈরি/খুঁজে পাওয়া যায়নি"
+            exit 1
+          fi
+          echo "D1: $db_id"
+          sed -i "s|^database_id = .*|database_id = \"$db_id\"|" wrangler.toml
+
+          echo "— R2 বাকেট চেক —"
+          npx wrangler r2 bucket create gharcam-media || echo "R2 বাকেট আগেই আছে"
+
+          echo "— Worker ডিপ্লয় —"
+          npx wrangler deploy 2>&1 | tee /tmp/deploy.log
+          url=$(grep -oE 'https://[a-zA-Z0-9._-]+\.workers\.dev' /tmp/deploy.log | head -1 || true)
+          if [ -z "$url" ]; then
+            echo "::error::Worker URL পাওয়া যায়নি"
+            exit 1
+          fi
+          echo "Worker URL: $url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+
+      - name: 3) প্রথম সেটআপ + ডিভাইস টোকেন
+        id: bootstrap
+        env:
+          WORKER_URL: ${{ steps.deploy.outputs.url }}
+          ADMIN_PASSWORD: ${{ inputs.admin_password }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ADMIN_PASSWORD:-}" ]; then
+            echo "পাসওয়ার্ড দেওয়া হয়নি — প্যানেল খুলে নিজে সেট করুন"
+            exit 0
+          fi
+
+          curl -s "$WORKER_URL/api/health" > /tmp/health.json
+          echo "Health: $(cat /tmp/health.json)"
+          setup=$(jq -r '.setup' /tmp/health.json)
+
+          if [ "$setup" = "false" ]; then
+            resp=$(curl -s -X POST "$WORKER_URL/api/setup" \
+              -H 'content-type: application/json' \
+              -d "$(jq -nc --arg p "$ADMIN_PASSWORD" '{password:$p}')")
+            echo "প্রথম সেটআপ সম্পন্ন"
+          else
+            resp=$(curl -s -X POST "$WORKER_URL/api/login" \
+              -H 'content-type: application/json' \
+              -d "$(jq -nc --arg p "$ADMIN_PASSWORD" '{password:$p}')")
+            echo "অ্যাডমিন লগইন সফল"
+          fi
+
+          token=$(echo "$resp" | jq -r '.deviceToken // empty')
+          if [ -z "$token" ]; then
+            echo "::warning::ডিভাইস টোকেন পাওয়া যায়নি (পাসওয়ার্ড ভুল?)"
+            exit 0
+          fi
+          echo "::add-mask::$token"
+          echo "token=$token" >> "$GITHUB_OUTPUT"
+
+      - name: 4) JDK 17 + Android SDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v3
+
+      - name: 5) APK বিল্ড
+        working-directory: android
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --console=plain
+          cp app/build/outputs/apk/release/app-release.apk ../GhorCam.apk
+          ls -lh ../GhorCam.apk
+
+      - name: 6) একই রিলিজে APK আপডেট
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.release_tag }}
+          name: "ঘর ক্যামেরা APK"
+          body: |
+            **Worker / অ্যাডমিন প্যানেল:** ${{ steps.deploy.outputs.url }}
+
+            ### ইনস্টল
+            1. `GhorCam.apk` ডাউনলোড করে ফোনে ইনস্টল করুন (Unknown sources অনুমতি লাগবে)।
+            2. অ্যাপে **সার্ভার URL** = উপরের লিংক, **ডিভাইস টোকেন** = প্যানেলের সেটিংস থেকে।
+            3. পারমিশন দিন → ব্যাটারি সেভিং বন্ধ → **চালু করুন**।
+
+            প্রতিবার এই ওয়ার্কফ্লো চালালে একই রিলিজে নতুন APK বসে যাবে।
+          files: GhorCam.apk
+          overwrite_files: true
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 7) সারসংক্ষেপ
+        env:
+          WORKER_URL: ${{ steps.deploy.outputs.url }}
+          DEVICE_TOKEN: ${{ steps.bootstrap.outputs.token }}
+          REL_TAG: ${{ inputs.release_tag }}
+        run: |
+          {
+            echo "## ঘর ক্যামেরা প্রস্তুত ✅"
+            echo ""
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Worker / প্যানেল | $WORKER_URL |"
+            echo "| রিলিজ | \`$REL_TAG\` (Releases ট্যাব) |"
+            echo ""
+            if [ -n "${DEVICE_TOKEN:-}" ]; then
+              echo "**ডিভাইস টোকেন:** \`$DEVICE_TOKEN\`"
+              echo ""
+              echo "অ্যাপে সার্ভার URL \`$WORKER_URL\` আর উপরের টোকেন বসান।"
+            else
+              echo "প্যানেল খুলে অ্যাডমিন পাসওয়ার্ড সেট করুন; সেটিংস থেকে ডিভাইস টোকেন পাবেন।"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

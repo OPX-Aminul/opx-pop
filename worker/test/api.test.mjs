@@ -1,0 +1,354 @@
+/**
+ * Worker API test — D1 = real SQLite (node:sqlite), R2 = in-memory bucket.
+ * Run: node worker/test/api.test.mjs
+ */
+import { DatabaseSync } from 'node:sqlite';
+import worker from '../src/index.js';
+
+/* ─────────────────────────── D1 shim ─────────────────────────── */
+
+class D1Stmt {
+  constructor(db, sql) {
+    this.db = db;
+    this.sql = sql;
+    this.params = [];
+  }
+  bind(...params) {
+    this.params = params.map((p) => (p === undefined ? null : p));
+    return this;
+  }
+  async first() {
+    const stmt = this.db.prepare(this.sql);
+    const row = stmt.get(...this.params);
+    return row === undefined ? null : row;
+  }
+  async all() {
+    const stmt = this.db.prepare(this.sql);
+    return { results: stmt.all(...this.params) };
+  }
+  async run() {
+    const stmt = this.db.prepare(this.sql);
+    stmt.run(...this.params);
+    return { success: true };
+  }
+}
+
+class D1 {
+  constructor() {
+    this.db = new DatabaseSync(':memory:');
+  }
+  prepare(sql) {
+    return new D1Stmt(this.db, sql);
+  }
+  async batch(stmts) {
+    const out = [];
+    for (const s of stmts) out.push(await s.run());
+    return out;
+  }
+}
+
+/* ─────────────────────────── R2 shim ─────────────────────────── */
+
+class R2Object {
+  constructor(key, buf, contentType) {
+    this.key = key;
+    this.buf = buf;
+    this.size = buf.length;
+    this.httpMetadata = { contentType };
+  }
+  get body() {
+    return new Response(this.buf).body;
+  }
+}
+
+class R2 {
+  constructor() {
+    this.map = new Map();
+  }
+  async put(key, value, opts = {}) {
+    let buf;
+    if (value instanceof ReadableStream) {
+      buf = Buffer.from(await new Response(value).arrayBuffer());
+    } else if (value instanceof ArrayBuffer) {
+      buf = Buffer.from(value);
+    } else if (ArrayBuffer.isView(value)) {
+      buf = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+    } else {
+      buf = Buffer.from(String(value));
+    }
+    const obj = new R2Object(key, buf, opts.httpMetadata?.contentType || 'application/octet-stream');
+    this.map.set(key, obj);
+    return obj;
+  }
+  async get(key, opts = {}) {
+    const obj = this.map.get(key) || null;
+    if (!obj) return null;
+    const hdrs = opts && opts.range;
+    const rangeHeader = hdrs && typeof hdrs.get === 'function' ? hdrs.get('range') : null;
+    if (!rangeHeader) return obj;
+    const m = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
+    if (!m) return obj;
+    let start;
+    let end;
+    if (m[1] === '') {
+      start = Math.max(0, obj.size - Number(m[2]));
+      end = obj.size - 1;
+    } else {
+      start = Number(m[1]);
+      end = m[2] === '' ? obj.size - 1 : Math.min(Number(m[2]), obj.size - 1);
+    }
+    if (start > end || start >= obj.size) return null;
+    const slice = obj.buf.subarray(start, end + 1);
+    return {
+      size: obj.size,
+      httpMetadata: obj.httpMetadata,
+      range: { offset: start, length: slice.length },
+      body: new Response(slice).body,
+    };
+  }
+  async delete(key) {
+    this.map.delete(key);
+  }
+}
+
+/* ─────────────────────────── helpers ─────────────────────────── */
+
+let pass = 0;
+let fail = 0;
+
+function check(name, cond, extra) {
+  if (cond) {
+    pass++;
+    console.log(`  ✓ ${name}`);
+  } else {
+    fail++;
+    console.log(`  ✗ ${name}${extra ? ' — ' + JSON.stringify(extra) : ''}`);
+  }
+}
+
+const env = { DB: new D1(), FILES: new R2(), ADMIN_ORIGINS: '*' };
+const BASE = 'https://gharcam.test';
+
+async function call(path, { method = 'GET', token, device, body, headers = {} } = {}) {
+  const h = { ...headers };
+  if (token) h.authorization = `Bearer ${token}`;
+  if (device) h['x-device-token'] = device;
+  const res = await worker.fetch(new Request(BASE + path, { method, headers: h, body }), env);
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+  return { status: res.status, json, text, headers: res.headers };
+}
+
+/* ─────────────────────────── tests ─────────────────────────── */
+
+console.log('\n1. setup & auth');
+let r = await call('/api/health');
+check('health ok, setup=false', r.status === 200 && r.json.ok === true && r.json.setup === false, r.json);
+
+r = await call('/api/setup', { method: 'POST', body: JSON.stringify({ password: '123' }) });
+check('short password rejected', r.status === 400, r.json);
+
+r = await call('/api/setup', { method: 'POST', body: JSON.stringify({ password: 'test1234' }) });
+check('setup returns admin token + device token', r.status === 200 && !!r.json.token && !!r.json.deviceToken, r.json);
+const adminToken = r.json.token;
+const deviceToken = r.json.deviceToken;
+
+r = await call('/api/setup', { method: 'POST', body: JSON.stringify({ password: 'test1234' }) });
+check('second setup rejected', r.status === 409, r.json);
+
+r = await call('/api/login', { method: 'POST', body: JSON.stringify({ password: 'wrong' }) });
+check('wrong password rejected', r.status === 401, r.json);
+
+r = await call('/api/login', { method: 'POST', body: JSON.stringify({ password: 'test1234' }) });
+check('login works', r.status === 200 && !!r.json.token, r.json);
+
+r = await call('/api/admin/overview');
+check('overview without token = 401', r.status === 401, r.status);
+
+r = await call('/api/admin/overview', { token: adminToken });
+check('overview with token = 200', r.status === 200 && r.json.counts.photo === 0, r.json);
+
+r = await call('/api/admin/overview', { token: adminToken + 'x' });
+check('tampered token = 401', r.status === 401, r.status);
+
+console.log('\n2. device command flow');
+r = await call('/api/device/command', { device: 'nope' });
+check('bad device token = 401', r.status === 401, r.status);
+
+r = await call('/api/device/heartbeat', {
+  method: 'POST',
+  device: deviceToken,
+  body: JSON.stringify({ label: 'ঘরের ফোন', battery: 88, network: 'wifi', app: '1.0' }),
+});
+check('heartbeat ok', r.status === 200, r.json);
+
+r = await call('/api/device/command', { device: deviceToken });
+check('no command yet = 204', r.status === 204, r.status);
+
+r = await call('/api/commands', { method: 'POST', token: adminToken, body: JSON.stringify({ type: 'photo', camera: 'front' }) });
+check('admin queues photo command', r.status === 200 && r.json.status === 'pending', r.json);
+const photoCmd = r.json;
+
+r = await call('/api/device/command', { device: deviceToken });
+check('device claims photo command', r.status === 200 && r.json.type === 'photo' && r.json.camera === 'front', r.json);
+
+r = await call('/api/device/command', { device: deviceToken });
+check('command is not handed out twice', r.status === 204, r.status);
+
+console.log('\n3. uploads');
+const fakeJpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 0xff, 0xd9]);
+r = await call('/api/device/media?kind=photo&camera=front&commandId=' + photoCmd.id, {
+  method: 'POST',
+  device: deviceToken,
+  body: fakeJpeg,
+  headers: { 'content-type': 'image/jpeg' },
+});
+check('photo upload stored', r.status === 200 && r.json.size === fakeJpeg.length, r.json);
+const photoId = r.json.id;
+
+r = await call('/api/commands?limit=1', { token: adminToken });
+check('command marked done by upload', r.status === 200 && r.json.items[0].status === 'done', r.json.items);
+
+r = await call('/api/device/media?kind=photo', {
+  method: 'POST',
+  device: deviceToken,
+  body: fakeJpeg,
+  headers: { 'content-type': 'video/mp4' },
+});
+check('wrong mime for kind rejected', r.status === 400, r.json);
+
+r = await call('/api/device/media?kind=audio&duration=30', {
+  method: 'POST',
+  device: deviceToken,
+  body: new TextEncoder().encode('audio-bytes'),
+  headers: { 'content-type': 'audio/mp4' },
+});
+check('audio upload stored', r.status === 200, r.json);
+const audioId = r.json.id;
+
+console.log('\n4. gallery / media serving');
+r = await call('/api/media', { token: adminToken });
+check('gallery lists 2 items', r.status === 200 && r.json.items.length === 2, r.json.items && r.json.items.length);
+
+r = await call('/api/media?kind=photo', { token: adminToken });
+check('filter by kind works', r.json.items.length === 1 && r.json.items[0].kind === 'photo', r.json.items.length);
+
+r = await call('/api/media/' + photoId + '?t=' + encodeURIComponent(adminToken));
+check('media via ?t= token = 200', r.status === 200, r.status);
+
+// direct binary check (bypass helper that reads text)
+const binRes = await worker.fetch(
+  new Request(BASE + '/api/media/' + photoId, { headers: { authorization: 'Bearer ' + adminToken } }),
+  env,
+);
+const binBuf = new Uint8Array(await binRes.arrayBuffer());
+check('served bytes match upload', binBuf.length === fakeJpeg.length && binBuf[0] === 0xff && binBuf[binBuf.length - 1] === 0xd9, { len: binBuf.length, headers: [...binRes.headers] });
+check('content-type header is image/jpeg', binRes.headers.get('content-type') === 'image/jpeg', binRes.headers.get('content-type'));
+
+const rangeRes = await worker.fetch(
+  new Request(BASE + '/api/media/' + photoId, {
+    headers: { authorization: 'Bearer ' + adminToken, range: 'bytes=0-3' },
+  }),
+  env,
+);
+const rangeBuf = new Uint8Array(await rangeRes.arrayBuffer());
+check('range request returns 206 with 4 bytes', rangeRes.status === 206 && rangeBuf.length === 4, { status: rangeRes.status, len: rangeBuf.length, cr: rangeRes.headers.get('content-range') });
+
+console.log('\n5. delete & admin actions');
+r = await call('/api/media/' + photoId, { method: 'DELETE', token: adminToken });
+check('delete media ok', r.status === 200, r.json);
+r = await call('/api/media', { token: adminToken });
+check('deleted item gone, 1 left', r.json.items.length === 1, r.json.items.length);
+r = await call('/api/media/' + photoId, { token: adminToken });
+check('deleted file = 404', r.status === 404, r.status);
+
+r = await call('/api/admin/password', { method: 'POST', token: adminToken, body: JSON.stringify({ currentPassword: 'test1234', newPassword: 'newpass99' }) });
+check('password change returns fresh token', r.status === 200 && !!r.json.token, r.json);
+const newToken = r.json.token;
+r = await call('/api/admin/overview', { token: newToken });
+check('new token works', r.status === 200, r.status);
+r = await call('/api/admin/overview', { token: adminToken });
+check('old token invalid after password change', r.status === 401, r.status);
+r = await call('/api/login', { method: 'POST', body: JSON.stringify({ password: 'newpass99' }) });
+check('login with new password', r.status === 200, r.status);
+
+r = await call('/api/admin/device-token/rotate', { method: 'POST', token: newToken });
+check('device token rotation', r.status === 200 && r.json.deviceToken !== deviceToken, r.json);
+const freshDevice = r.json.deviceToken;
+r = await call('/api/device/command', { device: deviceToken });
+check('old device token invalid', r.status === 401, r.status);
+r = await call('/api/device/command', { device: freshDevice });
+check('new device token works', r.status === 204, r.status);
+
+r = await call('/api/commands', { method: 'POST', token: newToken, body: JSON.stringify({ type: 'hack' }) });
+check('unknown command type rejected', r.status === 400, r.json);
+
+r = await call('/api/commands', { method: 'POST', token: newToken, body: JSON.stringify({ type: 'video', duration: 99999 }) });
+check('duration clamped to 600', r.status === 200 && r.json.duration === 600, r.json);
+
+console.log('\n6. cors & misc');
+r = await call('/api/health', { method: 'OPTIONS' });
+check('preflight = 204 with allow-origin', r.status === 204 && r.headers.get('access-control-allow-origin') === '*', r.status);
+r = await call('/api/nope');
+check('unknown api path (admin gate) = 401', r.status === 401, r.status);
+r = await call('/api/nope', { token: newToken });
+check('unknown admin path = 404', r.status === 404, r.status);
+r = await call('/');
+check('non-api path serves landing page', r.status === 200 && r.text.includes('GhorCam API'), r.status);
+
+console.log('\n7. notifications (door sensor)');
+const nowTs = Date.now();
+const notifItems = [
+  { id: 'n1', package: 'com.sensor.door', app: 'Door Sensor', title: 'Motion detected', body: 'দরজায় নড়াচড়া', postedAt: nowTs - 1000 },
+  { id: 'n2', package: 'com.sensor.door', app: 'Door Sensor', title: 'Motion detected', body: 'দরজায় নড়াচড়া', postedAt: nowTs - 5000 },
+];
+r = await call('/api/device/notifications', { method: 'POST', device: freshDevice, body: JSON.stringify({ items: notifItems }) });
+check('device stores notifications', r.status === 200 && r.json.stored === 2, r.json);
+
+r = await call('/api/device/notifications', { method: 'POST', device: freshDevice, body: JSON.stringify({ items: notifItems }) });
+check('duplicate push accepted', r.status === 200, r.json);
+
+r = await call('/api/notifications', { token: newToken });
+check('admin lists 2 notifications (deduped)', r.status === 200 && r.json.items.length === 2, r.json.items && r.json.items.length);
+check('newest notification first', r.json.items[0].id === 'n1', r.json.items && r.json.items[0].id);
+
+r = await call('/api/notifications?q=' + encodeURIComponent('নড়াচড়া'), { token: newToken });
+check('search by text works', r.json.items.length === 2, r.json.items.length);
+r = await call('/api/notifications?q=zzzznomatch', { token: newToken });
+check('search with no match = 0', r.json.items.length === 0, r.json.items.length);
+
+r = await call('/api/notifications');
+check('notifications need admin token', r.status === 401, r.status);
+r = await call('/api/device/notifications', { method: 'POST', body: JSON.stringify({ items: notifItems }) });
+check('notification push needs device token', r.status === 401, r.status);
+
+// ৬ দিন আগের পুরোনো নোটিফিকেশন সেভ করার পর ক্লিনআপে মুছে যাওয়া উচিত
+await env.DB.prepare(
+  'INSERT INTO notifications (id, package, app_label, title, body, posted_at, device_id, created_at) VALUES (?,?,?,?,?,?,?,?)',
+).bind('stale', 'com.old', 'Old', 'old', 'old', nowTs - 6 * 86400000, 'primary', nowTs).run();
+await call('/api/device/notifications', {
+  method: 'POST',
+  device: freshDevice,
+  body: JSON.stringify({ items: [{ id: 'n3', package: 'com.sensor.door', app: 'Door Sensor', title: 'Door opened', body: 'কেউ ঢুকেছে', postedAt: nowTs }] }),
+});
+const staleRow = await env.DB.prepare('SELECT id FROM notifications WHERE id = ?1').bind('stale').first();
+check('notifications older than 5 days are purged', staleRow === null, staleRow);
+
+r = await call('/api/admin/overview', { token: newToken });
+check('overview reports notification count', r.json.notifications === 3, r.json.notifications);
+
+r = await call('/api/notifications?limit=2', { token: newToken });
+check('limit + nextBefore cursor', r.json.items.length === 2 && r.json.nextBefore !== null, { n: r.json.items.length, next: r.json.nextBefore });
+
+r = await call('/api/notifications', { method: 'DELETE', token: newToken });
+check('clear all notifications', r.status === 200, r.json);
+r = await call('/api/notifications', { token: newToken });
+check('notifications empty after clear', r.json.items.length === 0, r.json.items.length);
+
+console.log(`\n${pass} passed, ${fail} failed\n`);
+if (fail > 0) process.exit(1);

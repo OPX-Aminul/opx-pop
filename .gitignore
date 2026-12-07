@@ -1,0 +1,17 @@
+# dependencies
+node_modules/
+
+# cloudflare
+.wrangler/
+.dev.vars
+
+# android build output
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+*.keystore
+
+# misc
+.DS_Store
+*.log

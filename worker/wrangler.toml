@@ -1,0 +1,25 @@
+name = "gharcam-api"
+main = "src/index.js"
+compatibility_date = "2024-09-23"
+
+# অ্যাডমিন প্যানেল (web/) একই Worker থেকে সার্ভ হবে।
+# চাইলে আলাদাভাবে Cloudflare Pages / GitHub Pages-এ web/ আপলোড করতে পারেন।
+[assets]
+directory = "../web"
+binding = "ASSETS"
+
+[vars]
+# কমা দিয়ে একাধিক origin দেওয়া যায়, যেমন: "https://admin.example.pages.dev"
+# "*" মানে যেকোনো origin থেকে API কল করা যাবে (লগইন টোকেন ছাড়া কিছুই পাওয়া যায় না)।
+ADMIN_ORIGINS = "*"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gharcam-db"
+# `npx wrangler d1 create gharcam-db` চালিয়ে আসল id এখানে বসান
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "gharcam-media"
+# `npx wrangler r2 bucket create gharcam-media`

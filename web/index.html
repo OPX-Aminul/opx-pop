@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0d1117">
+<title>ঘর ক্যামেরা — অ্যাডমিন প্যানেল</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+
+<!-- ─────────────────────────────── লগইন / সেটআপ ─────────────────────────────── -->
+<section id="view-auth" class="auth-wrap hidden">
+  <div class="auth-card">
+    <div class="brand">
+      <div class="brand-logo">◉</div>
+      <div>
+        <h1>ঘর ক্যামেরা</h1>
+        <p class="muted small">রিমোট ক্যামেরা ও গ্যালারি কন্ট্রোল</p>
+      </div>
+    </div>
+
+    <p id="auth-hint" class="muted">অ্যাডমিন পাসওয়ার্ড দিয়ে লগইন করুন।</p>
+
+    <label class="field">
+      <span>সার্ভার URL (Worker)</span>
+      <input id="in-server" type="url" inputmode="url" placeholder="https://gharcam-api.your-name.workers.dev" autocomplete="url">
+    </label>
+
+    <label class="field">
+      <span id="pw-label">পাসওয়ার্ড</span>
+      <input id="in-password" type="password" autocomplete="current-password" placeholder="••••••••">
+    </label>
+
+    <label id="pw2-wrap" class="field hidden">
+      <span>পাসওয়ার্ড আবার লিখুন</span>
+      <input id="in-password2" type="password" autocomplete="new-password" placeholder="••••••••">
+    </label>
+
+    <button id="btn-auth" class="btn primary wide">লগইন</button>
+    <p id="auth-error" class="error hidden"></p>
+  </div>
+</section>
+
+<!-- ─────────────────────────────────── মূল প্যানেল ─────────────────────────────────── -->
+<main id="view-main" class="hidden">
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="brand-dot">◉</span>
+      <strong>ঘর ক্যামেরা</strong>
+    </div>
+    <div class="topbar-right">
+      <span id="dev-chip" class="chip">ফোন: অফলাইন</span>
+      <button id="btn-logout" class="btn ghost small">লগআউট</button>
+    </div>
+  </header>
+
+  <div class="page">
+
+    <!-- রিমোট ক্যাপচার -->
+    <section class="card">
+      <div class="card-head">
+        <h2>রিমোট ক্যাপচার</h2>
+        <span id="cmd-status" class="muted small"></span>
+      </div>
+      <p class="muted small">
+        ফোনের অ্যাপ চালু থাকলে কমান্ড পাঠানোর কয়েক সেকেন্ডের মধ্যে ছবি/ভিডিও/অডিও এখানে চলে আসবে।
+      </p>
+
+      <div class="grid-buttons">
+        <button class="btn" data-act="photo" data-cam="back">
+          <span class="ico">📷</span> পেছনের ক্যামেরায় ছবি
+        </button>
+        <button class="btn" data-act="photo" data-cam="front">
+          <span class="ico">🤳</span> সামনের ক্যামেরায় ছবি
+        </button>
+      </div>
+
+      <div class="row">
+        <label class="field inline">
+          <span>ভিডিও (সেকেন্ড)</span>
+          <select id="in-video-dur">
+            <option value="5">৫</option>
+            <option value="10" selected>১০</option>
+            <option value="20">২০</option>
+            <option value="30">৩০</option>
+            <option value="60">৬০</option>
+          </select>
+        </label>
+        <button id="btn-video" class="btn">
+          <span class="ico">🎥</span> ভিডিও রেকর্ড
+        </button>
+      </div>
+
+      <div class="row">
+        <label class="field inline">
+          <span>অডিও (সেকেন্ড)</span>
+          <select id="in-audio-dur">
+            <option value="15">১৫</option>
+            <option value="30" selected>৩০</option>
+            <option value="60">৬০</option>
+            <option value="120">১২০</option>
+            <option value="300">৩০০</option>
+          </select>
+        </label>
+        <button id="btn-audio" class="btn">
+          <span class="ico">🎙️</span> ভয়েস রেকর্ড
+        </button>
+      </div>
+    </section>
+
+    <!-- নোটিফিকেশন (দরজার মোশন সেন্সর ইত্যাদি) -->
+    <section class="card">
+      <div class="card-head">
+        <h2>নোটিফিকেশন <span id="notif-live" class="live-dot" title="লাইভ আপডেট"></span></h2>
+        <span id="notif-count" class="muted small"></span>
+      </div>
+      <p class="muted small">ফোনে আসা সব নোটিফিকেশন — শেষ ৫ দিনের হিস্ট্রি, লাইভ আপডেট।</p>
+      <div class="row">
+        <input id="notif-q" class="grow" type="search" placeholder="খুঁজুন: Motion, Door, কেউ…">
+        <button id="btn-notif-clear" class="btn ghost small">সব মুছুন</button>
+      </div>
+      <div id="notif-list" class="notif-list"></div>
+      <div id="notif-empty" class="empty hidden">শেষ ৫ দিনে কোনো নোটিফিকেশন নেই।</div>
+    </section>
+
+    <!-- গ্যালারি -->
+    <section class="card">
+      <div class="card-head">
+        <h2>গ্যালারি</h2>
+        <span id="gal-count" class="muted small"></span>
+      </div>
+      <div class="tabs" id="gal-tabs">
+        <button class="tab active" data-kind="all">সব</button>
+        <button class="tab" data-kind="photo">ছবি</button>
+        <button class="tab" data-kind="video">ভিডিও</button>
+        <button class="tab" data-kind="audio">অডিও</button>
+      </div>
+      <div id="gal-grid" class="gal-grid"></div>
+      <div id="gal-empty" class="empty hidden">এখনো কিছু নেই। উপরের বাটন দিয়ে ছবি তুলুন।</div>
+      <button id="btn-more" class="btn ghost wide hidden">আরও দেখুন</button>
+    </section>
+
+    <!-- সেটিংস -->
+    <section class="card">
+      <div class="card-head"><h2>সেটিংস</h2></div>
+
+      <div class="kv">
+        <div class="kv-row"><span>সার্ভার</span><code id="set-server">—</code></div>
+        <div class="kv-row"><span>স্টোরেজ</span><code id="set-bytes">—</code></div>
+      </div>
+
+      <h3 class="sub">ফোনের অ্যাপ সেটআপ</h3>
+      <p class="muted small">
+        সেকেন্ডারি ফোনে ইনস্টল করা অ্যাপে নিচের দুটি মান বসান।
+      </p>
+      <label class="field">
+        <span>সার্ভার URL</span>
+        <div class="copyline">
+          <input id="set-server-input" type="text" readonly>
+          <button class="btn ghost small" data-copy="set-server-input">কপি</button>
+        </div>
+      </label>
+      <label class="field">
+        <span>ডিভাইস টোকেন</span>
+        <div class="copyline">
+          <input id="set-token-input" type="text" readonly>
+          <button class="btn ghost small" data-copy="set-token-input">কপি</button>
+        </div>
+      </label>
+      <button id="btn-rotate" class="btn ghost small">টোকেন বদলান</button>
+
+      <h3 class="sub">পাসওয়ার্ড বদলান</h3>
+      <div class="row">
+        <label class="field inline"><span>বর্তমান</span>
+          <input id="pw-old" type="password" autocomplete="current-password">
+        </label>
+        <label class="field inline"><span>নতুন</span>
+          <input id="pw-new" type="password" autocomplete="new-password">
+        </label>
+        <button id="btn-pw" class="btn ghost">সেভ করুন</button>
+      </div>
+
+      <h3 class="sub">প্যানেল URL</h3>
+      <label class="field">
+        <span>অন্য কোথাও হোস্ট করলে সার্ভার URL বদলান</span>
+        <div class="copyline">
+          <input id="in-server2" type="url" placeholder="https://...workers.dev">
+          <button id="btn-server-save" class="btn ghost small">সেভ</button>
+        </div>
+      </label>
+    </section>
+
+    <footer class="foot muted small">GhorCam · Cloudflare Workers + D1 + R2</footer>
+  </div>
+</main>
+
+<!-- লাইটবক্স -->
+<div id="lightbox" class="lightbox hidden">
+  <button id="lb-close" class="lb-close" aria-label="বন্ধ">✕</button>
+  <div class="lb-body">
+    <div id="lb-media" class="lb-media"></div>
+    <div class="lb-meta">
+      <span id="lb-info"></span>
+      <div class="lb-actions">
+        <a id="lb-download" class="btn ghost small" download>ডাউনলোড</a>
+        <button id="lb-delete" class="btn danger small">ডিলিট</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="./app.js"></script>
+</body>
+</html>

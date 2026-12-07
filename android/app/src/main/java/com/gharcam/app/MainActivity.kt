@@ -1,0 +1,190 @@
+package com.gharcam.app
+
+import android.Manifest
+import android.app.Activity
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.provider.Settings
+import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.content.ContextCompat
+
+class MainActivity : Activity() {
+
+    private lateinit var prefs: Prefs
+    private val handler = Handler(Looper.getMainLooper())
+
+    private lateinit var inServer: EditText
+    private lateinit var inToken: EditText
+    private lateinit var inLabel: EditText
+    private lateinit var chkAuto: CheckBox
+    private lateinit var tvStatus: TextView
+    private lateinit var tvLog: TextView
+
+    private val perms: Array<String> =
+        if (Build.VERSION.SDK_INT >= 33) {
+            arrayOf(
+                Manifest.permission.CAMERA,
+                Manifest.permission.RECORD_AUDIO,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        } else {
+            arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        }
+
+    private val refresh = object : Runnable {
+        override fun run() {
+            render()
+            handler.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+        prefs = Prefs(this)
+
+        inServer = findViewById(R.id.in_server)
+        inToken = findViewById(R.id.in_token)
+        inLabel = findViewById(R.id.in_label)
+        chkAuto = findViewById(R.id.chk_auto)
+        tvStatus = findViewById(R.id.tv_status)
+        tvLog = findViewById(R.id.tv_log)
+
+        inServer.setText(prefs.serverUrl)
+        inToken.setText(prefs.deviceToken)
+        inLabel.setText(prefs.deviceLabel)
+        chkAuto.isChecked = prefs.autoStart
+
+        findViewById<Button>(R.id.btn_start).setOnClickListener { startCamService() }
+        findViewById<Button>(R.id.btn_stop).setOnClickListener {
+            startCamService(CamService.intent(this, CamService.ACTION_STOP))
+            toast("সার্ভিস বন্ধ হচ্ছে")
+        }
+        findViewById<Button>(R.id.btn_perms).setOnClickListener {
+            requestPermissions(perms, 42)
+        }
+        findViewById<Button>(R.id.btn_battery).setOnClickListener { askBatteryExemption() }
+        findViewById<Button>(R.id.btn_notif).setOnClickListener { openNotificationAccess() }
+        findViewById<Button>(R.id.btn_clear_log).setOnClickListener {
+            AppLog.clear()
+            render()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        handler.post(refresh)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(refresh)
+        super.onPause()
+    }
+
+    /* ─────────────────────────────── actions ─────────────────────────────── */
+
+    private fun startCamService(intent: Intent? = null) {
+        val server = inServer.text.toString().trim().trimEnd('/')
+        val token = inToken.text.toString().trim()
+
+        if (!server.startsWith("https://")) {
+            toast("সার্ভার URL https:// দিয়ে শুরু হতে হবে")
+            return
+        }
+        if (token.length < 8) {
+            toast("ডিভাইস টোকেন বসান (অ্যাডমিন প্যানেল থেকে কপি করুন)")
+            return
+        }
+        if (!hasAllPerms()) {
+            requestPermissions(perms, 42)
+            toast("আগে ক্যামেরা ও মাইক পারমিশন দিন")
+            return
+        }
+
+        prefs.serverUrl = server
+        prefs.deviceToken = token
+        prefs.deviceLabel = inLabel.text.toString().trim().ifBlank { "আমার ফোন" }
+        prefs.autoStart = chkAuto.isChecked
+
+        val runIntent = intent ?: CamService.intent(this, CamService.ACTION_START)
+        ContextCompat.startForegroundService(this, runIntent)
+        toast("চালু হচ্ছে…")
+        render()
+    }
+
+    private fun hasAllPerms(): Boolean = perms.all {
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun notificationAccessEnabled(): Boolean {
+        val flat = Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: return false
+        return flat.split(':').any { entry ->
+            try {
+                ComponentName.unflattenFromString(entry)?.packageName == packageName
+            } catch (e: Exception) {
+                false
+            }
+        }
+    }
+
+    private fun openNotificationAccess() {
+        try {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            toast("তালিকা থেকে \"ঘর ক্যামেরা\" চালু করুন")
+        } catch (e: Exception) {
+            toast("নোটিফিকেশন অ্যাক্সেস সেটিংস খোলা যায়নি")
+        }
+    }
+
+    private fun askBatteryExemption() {
+        try {
+            val pm = getSystemService(PowerManager::class.java)
+            if (pm.isIgnoringBatteryOptimizations(packageName)) {
+                toast("ব্যাটারি অপটিমাইজেশন ইতিমধ্যে বন্ধ আছে ✅")
+                return
+            }
+            startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName"),
+                ),
+            )
+        } catch (e: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            } catch (_: Exception) {
+                toast("সেটিংস খোলা যায়নি")
+            }
+        }
+    }
+
+    /* ──────────────────────────────── render ──────────────────────────────── */
+
+    private fun render() {
+        val running = CamService.running
+        val permsOk = hasAllPerms()
+        tvStatus.text = buildString {
+            append(if (running) "🟢 সার্ভিস চালু" else "🔴 সার্ভিস বন্ধ")
+            append("   ·   ")
+            append(if (permsOk) "পারমিশন ঠিক আছে" else "পারমিশন নেই")
+            append("   ·   ")
+            append(if (notificationAccessEnabled()) "নোটিফিকেশন অ্যাক্সেস আছে" else "নোটিফিকেশন অ্যাক্সেস নেই")
+            append("\n")
+            append(ServiceState.status)
+        }
+        tvLog.text = AppLog.text().ifBlank { "এখনো কোনো লগ নেই।" }
+    }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+}
