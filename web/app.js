@@ -15,7 +15,7 @@
     camItems: [],
     micItems: [],
     shots: [],
-    directory: { contacts: [], calls: [] },
+    directory: { contacts: [], calls: [], sms: [], location: null },
     nextBefore: null,
     newestTs: 0,
     freshIds: null,
@@ -204,7 +204,7 @@
     state.camItems = [];
     state.micItems = [];
     state.shots = [];
-    state.directory = { contacts: [], calls: [] };
+    state.directory = { contacts: [], calls: [], sms: [], location: null };
     state.nextBefore = null;
     state.newestTs = 0;
     state.freshIds = null;
@@ -267,7 +267,9 @@
     if (name === 'mic') loadMic();
     if (name === 'notif') loadNotifications(true);
     if (name === 'shot') loadShots();
-    if (name === 'calls' || name === 'contacts') loadDirectory();
+    if (name === 'calls' || name === 'contacts' || name === 'sms' || name === 'location') {
+      loadDirectory();
+    }
   }
 
   /* ───────────────────── কন্টাক্ট ও কল লগ ───────────────────── */
@@ -275,9 +277,11 @@
   async function loadDirectory() {
     if (!state.device) return;
     const data = await api('/api/directory?device=' + encodeURIComponent(state.device.id));
-    state.directory = data || { contacts: [], calls: [] };
+    state.directory = data || { contacts: [], calls: [], sms: [], location: null };
     renderCalls();
     renderContacts();
+    renderSms();
+    renderLocation();
   }
 
   function callLabel(type) {
@@ -311,6 +315,47 @@
         </div>`;
       })
       .join('');
+  }
+
+  function renderSms() {
+    const q = ($('sms-q').value || '').trim().toLowerCase();
+    const rows = (state.directory.sms || []).filter(
+      (m) =>
+        !q ||
+        String(m.from || '').includes(q) ||
+        String(m.body || '').toLowerCase().includes(q),
+    );
+    $('sms-empty').classList.toggle('hidden', rows.length > 0);
+    $('sms-count').textContent = rows.length ? `${rows.length} টি এসএমএস` : '';
+    $('sms-list').innerHTML = rows
+      .slice(0, 300)
+      .map((m) => {
+        const fresh = m.read === false ? '<span class="sms-new">নতুন</span>' : '';
+        return `<div class="sms-row">
+          <div class="sms-top">
+            <span class="sms-from">${esc(m.from || 'অজানা')}</span>${fresh}
+            <span class="sms-time">${esc(fmtTime(m.at))}</span>
+          </div>
+          <div class="sms-body">${esc(m.body || '')}</div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  function renderLocation() {
+    const loc = state.directory.location;
+    const has = !!(loc && typeof loc.lat === 'number' && typeof loc.lng === 'number');
+    $('loc-card').classList.toggle('hidden', !has);
+    $('loc-empty').classList.toggle('hidden', has);
+    if (!has) return;
+    const coords = `${loc.lat.toFixed(6)}, ${loc.lng.toFixed(6)}`;
+    $('loc-coords').textContent = coords;
+    const bits = [];
+    if (loc.accuracy) bits.push(`আনুমানিক ±${Math.round(loc.accuracy)} মিটার`);
+    if (loc.at) bits.push(`${fmtAgo(loc.at)} আপডেট`);
+    $('loc-meta').textContent = bits.join(' · ');
+    $('loc-map').href = `https://www.google.com/maps?q=${loc.lat},${loc.lng}`;
+    $('loc-copy').dataset.coords = coords;
   }
 
   function renderContacts() {
@@ -676,7 +721,7 @@
             if (state.screen === 'gallery') await loadGallery(true, true);
             if (state.screen === 'mic') await loadMic();
             if (state.screen === 'shot') await loadShots();
-            if (state.screen === 'calls' || state.screen === 'contacts') await loadDirectory();
+            if (['calls', 'contacts', 'sms', 'location'].includes(state.screen)) await loadDirectory();
             loadDevices(true).catch(() => {});
           }
         } else if (cmd.status === 'failed' || cmd.status === 'cancelled') {
@@ -879,6 +924,19 @@
     $('btn-contacts').addEventListener('click', () => sendCommand('contacts', 'back', 0, $('contacts-status')));
     $('btn-vibrate').addEventListener('click', () => sendCommand('vibrate', 'back', 0, $('vib-status')));
     $('btn-volume').addEventListener('click', () => applyVolume());
+    $('btn-sms').addEventListener('click', () => sendCommand('sms', 'back', 0, $('sms-status')));
+    $('btn-location').addEventListener('click', () => sendCommand('location', 'back', 0, $('loc-status')));
+    $('sms-q').addEventListener('input', renderSms);
+    $('loc-copy').addEventListener('click', async () => {
+      const text = $('loc-copy').dataset.coords || '';
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('কো-অর্ডিনেট কপি হয়েছে');
+      } catch (e) {
+        toast('কপি করা যায়নি');
+      }
+    });
     $('vol-range').addEventListener('input', () => {
       $('vol-value').textContent = $('vol-range').value + '%';
     });

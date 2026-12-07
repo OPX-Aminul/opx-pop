@@ -22,6 +22,8 @@ const CMD_TYPES = new Set([
   'calllog',
   'speak',
   'volume',
+  'sms',
+  'location',
 ]);
 const MAX_UPLOAD = 95 * 1024 * 1024; // free plan request body limit is 100 MB
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days
@@ -544,21 +546,28 @@ async function handleApi(req, env, url) {
       const body = await readJson(req);
       const contacts = Array.isArray(body.contacts) ? body.contacts.slice(0, 3000) : null;
       const calls = Array.isArray(body.calls) ? body.calls.slice(0, 500) : null;
-      if (!contacts && !calls) return json({ error: 'empty' }, 400, req, env);
+      const sms = Array.isArray(body.sms) ? body.sms.slice(0, 500) : null;
+      const location =
+        body.location && typeof body.location === 'object' ? body.location : null;
+      if (!contacts && !calls && !sms && !location) {
+        return json({ error: 'empty' }, 400, req, env);
+      }
 
       const devId = deviceIdOf(req);
       const key = `directory/${devId}.json`;
-      let current = { contacts: [], calls: [] };
+      let current = { contacts: [], calls: [], sms: [], location: null };
       try {
         const old = await env.FILES.get(key);
         if (old) current = JSON.parse(await new Response(old.body).text());
       } catch (_) {
-        current = { contacts: [], calls: [] };
+        current = { contacts: [], calls: [], sms: [], location: null };
       }
 
       const next = {
         contacts: contacts || current.contacts || [],
         calls: calls || current.calls || [],
+        sms: sms || current.sms || [],
+        location: location || current.location || null,
         updatedAt: now,
       };
       await env.FILES.put(key, JSON.stringify(next), {
@@ -573,7 +582,17 @@ async function handleApi(req, env, url) {
           .bind(now, commandId)
           .run();
       }
-      return json({ ok: true, contacts: next.contacts.length, calls: next.calls.length }, 200, req, env);
+      return json(
+        {
+          ok: true,
+          contacts: next.contacts.length,
+          calls: next.calls.length,
+          sms: next.sms.length,
+        },
+        200,
+        req,
+        env,
+      );
     }
 
     // প্যানেল থেকে পাঠানো কথা-বলার অডিও ফাইলটা ফোন নামিয়ে নেয়
@@ -1012,8 +1031,8 @@ async function handleApi(req, env, url) {
   // প্যানেলের কন্টাক্ট ও কল লগ স্ক্রিনের তালিকা
   if (p === '/api/directory' && method === 'GET') {
     const device = (url.searchParams.get('device') || '').trim().slice(0, 64);
-    if (!device) return json({ contacts: [], calls: [], updatedAt: 0 }, 200, req, env);
-    const empty = { contacts: [], calls: [], updatedAt: 0 };
+    const empty = { contacts: [], calls: [], sms: [], location: null, updatedAt: 0 };
+    if (!device) return json(empty, 200, req, env);
     const obj = await env.FILES.get(`directory/${device}.json`);
     if (!obj) return json(empty, 200, req, env);
     try {
@@ -1022,6 +1041,8 @@ async function handleApi(req, env, url) {
         {
           contacts: data.contacts || [],
           calls: data.calls || [],
+          sms: data.sms || [],
+          location: data.location || null,
           updatedAt: data.updatedAt || 0,
         },
         200,

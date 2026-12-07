@@ -102,6 +102,14 @@
           <span class="ai-ico">🔊</span>
           <span class="ai-label">ভলিউম</span>
         </button>
+        <button class="app-icon" data-screen="sms">
+          <span class="ai-ico">💬</span>
+          <span class="ai-label">এসএমএস</span>
+        </button>
+        <button class="app-icon" data-screen="location">
+          <span class="ai-ico">📍</span>
+          <span class="ai-label">লোকেশন</span>
+        </button>
       </div>
 
       <button id="btn-more" class="more-btn">আরও ফিচার দেখুন</button>
@@ -110,10 +118,8 @@
         <p class="muted small">এগুলো আস্তে আস্তে যোগ হবে — এখনো চালু হয়নি।</p>
         <div class="more-grid">
           <span class="more-item">📁 ফাইল</span>
-          <span class="more-item">💬 এসএমএস</span>
           <span class="more-item">📱 অ্যাপ লিস্ট</span>
           <span class="more-item">📋 ক্লিপবোর্ড</span>
-          <span class="more-item">📍 লোকেশন</span>
         </div>
       </div>
     </section>
@@ -334,6 +340,46 @@
       </div>
 
       <button id="btn-volume" class="btn primary wide">🔊 ভলিউম সেট করুন</button>
+    </section>
+
+    <!-- এসএমএস -->
+    <section id="screen-sms" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>এসএমএস</h2>
+        <span id="sms-status" class="muted small"></span>
+      </div>
+      <p class="muted small">এই ফোনে আসা এসএমএস — কে পাঠালো, কী লিখেছে, কখন। নতুন অফার বা খবর এলে দূর থেকেই দেখে নিতে পারবেন।</p>
+      <div class="row">
+        <button id="btn-sms" class="btn primary">💬 এসএমএস আপডেট</button>
+        <input id="sms-q" class="grow" type="search" placeholder="নম্বর বা লেখা খুঁজুন">
+      </div>
+      <div id="sms-count" class="muted small"></div>
+      <div id="sms-list" class="dir-list"></div>
+      <div id="sms-empty" class="empty hidden">এখনো এসএমএস আনা হয়নি।</div>
+    </section>
+
+    <!-- লোকেশন -->
+    <section id="screen-location" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>লোকেশন</h2>
+        <span id="loc-status" class="muted small"></span>
+      </div>
+      <p class="muted small">এই ফোনটা এখন কোথায় — দরজার সামনে না জানালার সামনে, সেটা নিশ্চিত হওয়ার জন্য।</p>
+
+      <button id="btn-location" class="btn primary wide">📍 লোকেশন আপডেট</button>
+
+      <div id="loc-card" class="loc-card hidden">
+        <div id="loc-coords" class="loc-coords">—</div>
+        <div id="loc-meta" class="loc-meta muted small"></div>
+        <div class="loc-actions">
+          <a id="loc-map" class="btn ghost small" href="#" target="_blank" rel="noopener">🗺️ ম্যাপে দেখুন</a>
+          <button id="loc-copy" class="btn ghost small">কো-অর্ডিনেট কপি</button>
+        </div>
+      </div>
+
+      <div id="loc-empty" class="empty hidden">এখনো লোকেশন আনা হয়নি।</div>
     </section>
 
   </div>

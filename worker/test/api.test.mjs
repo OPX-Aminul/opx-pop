@@ -802,5 +802,64 @@ r = await call('/api/device/command/' + volumeCmd + '/complete', {
 });
 check('volume command completed', r.status === 200, r.json);
 
+console.log('\n15. এসএমএস ও লোকেশন');
+
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({ type: 'sms', deviceId: 'doorphone01' }),
+});
+check('sms command queued', r.status === 200 && r.json.type === 'sms', r.json);
+const smsCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets sms command', r.status === 200 && r.json.type === 'sms', r.json);
+
+r = await call('/api/device/directory?commandId=' + smsCmd, {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/json' },
+  body: JSON.stringify({
+    sms: [{ from: '01700000000', body: 'অফার: ৫০% ছাড়', at: Date.now(), read: false }],
+  }),
+});
+check('phone uploads sms', r.status === 200 && r.json.sms === 1, r.json);
+
+r = await call('/api/directory?device=doorphone01', { token: newToken });
+check(
+  'panel reads sms and keeps contacts',
+  r.json.sms.length === 1 && r.json.sms[0].body.includes('অফার') && r.json.contacts.length === 2,
+  r.json.sms,
+);
+
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({ type: 'location', deviceId: 'doorphone01' }),
+});
+check('location command queued', r.status === 200 && r.json.type === 'location', r.json);
+const locCmd = r.json.id;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets location command', r.status === 200 && r.json.type === 'location', r.json);
+
+r = await call('/api/device/directory?commandId=' + locCmd, {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/json' },
+  body: JSON.stringify({ location: { lat: 23.8103, lng: 90.4125, accuracy: 35, at: Date.now() } }),
+});
+check('phone uploads location', r.status === 200, r.json);
+
+r = await call('/api/directory?device=doorphone01', { token: newToken });
+check(
+  'panel reads location',
+  r.json.location && Math.abs(r.json.location.lat - 23.8103) < 0.001,
+  r.json.location,
+);
+
+r = await call('/api/directory?device=windowphone2', { token: newToken });
+check('other phone has no location yet', !r.json.location, r.json.location);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

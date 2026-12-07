@@ -1,8 +1,10 @@
 package com.gharcam.app
 
 import android.content.Context
+import android.location.LocationManager
 import android.provider.CallLog
 import android.provider.ContactsContract
+import android.provider.Telephony
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -40,6 +42,67 @@ object PhoneData {
             // পারমিশন না থাকলে খালি তালিকা যাবে
         }
         return out
+    }
+
+    /** ফোনে আসা শেষ ৩০০টা এসএমএস — কে পাঠালো, কী লিখেছে, কখন। */
+    fun messages(ctx: Context, limit: Int = 300): JSONArray {
+        val out = JSONArray()
+        try {
+            val cursor = ctx.contentResolver.query(
+                Telephony.Sms.Inbox.CONTENT_URI,
+                arrayOf(
+                    Telephony.Sms.ADDRESS,
+                    Telephony.Sms.BODY,
+                    Telephony.Sms.DATE,
+                    Telephony.Sms.READ,
+                ),
+                null,
+                null,
+                Telephony.Sms.DATE + " DESC",
+            ) ?: return out
+
+            cursor.use { c ->
+                val addrIdx = c.getColumnIndex(Telephony.Sms.ADDRESS)
+                val bodyIdx = c.getColumnIndex(Telephony.Sms.BODY)
+                val dateIdx = c.getColumnIndex(Telephony.Sms.DATE)
+                val readIdx = c.getColumnIndex(Telephony.Sms.READ)
+                while (c.moveToNext() && out.length() < limit) {
+                    out.put(
+                        JSONObject()
+                            .put("from", if (addrIdx >= 0) (c.getString(addrIdx) ?: "") else "")
+                            .put("body", if (bodyIdx >= 0) (c.getString(bodyIdx) ?: "") else "")
+                            .put("at", if (dateIdx >= 0) c.getLong(dateIdx) else 0L)
+                            .put("read", readIdx >= 0 && c.getInt(readIdx) == 1),
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            // প্রমিশন না থাকলে খালি তালিকা যাবে
+        }
+        return out
+    }
+
+    /** শেষ জানা লোকেশন (GPS নেটওয়ার্ক যেটা সবচেয়ে নতুন)। */
+    fun lastKnownLocation(ctx: Context): android.location.Location? {
+        return try {
+            val lm = ctx.getSystemService(LocationManager::class.java)
+            var best: android.location.Location? = null
+            for (p in listOf(
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER,
+            )) {
+                val l = try {
+                    lm.getLastKnownLocation(p)
+                } catch (e: Exception) {
+                    null
+                }
+                if (l != null && (best == null || l.time > best.time)) best = l
+            }
+            best
+        } catch (e: Exception) {
+            null
+        }
     }
 
     /** শেষ ৩০০টা কল — কে, কখন, কেমন (ইনকামিং/আউটগোয়িং/মিসড)। */

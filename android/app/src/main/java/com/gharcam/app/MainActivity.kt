@@ -40,8 +40,13 @@ class MainActivity : Activity() {
     }
 
     /** কন্টাক্ট ও কল লগ পড়ার অনুমতি — প্যানেলে তালিকা দেখানোর জন্য। */
-    private fun dataPerms(): Array<String> =
-        arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG)
+    private fun dataPerms(): Array<String> = arrayOf(
+        Manifest.permission.READ_CONTACTS,
+        Manifest.permission.READ_CALL_LOG,
+        Manifest.permission.READ_SMS,
+        Manifest.permission.ACCESS_FINE_LOCATION,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+    )
 
     private fun galleryPerms(): Array<String> =
         if (Build.VERSION.SDK_INT >= 33) {
