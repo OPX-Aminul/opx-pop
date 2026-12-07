@@ -71,6 +71,16 @@ class Prefs(context: Context) {
         get() = sp.getLong("last_motion_capture", 0L)
         set(value) = sp.edit().putLong("last_motion_capture", value).apply()
 
+    /** প্রথমবারের সেটআপের কোন ধাপে আছি (নোটিফিকেশন, স্ক্রিনশট, ফাইল...)। */
+    var setupStep: Int
+        get() = sp.getInt("setup_step", 0)
+        set(value) = sp.edit().putInt("setup_step", value).apply()
+
+    /** একবার সেটআপের ধাপগুলো দেখানো হয়ে গেছে — আর নিজে থেকে সেটিংস খোলা হবে না। */
+    var setupAsked: Boolean
+        get() = sp.getBoolean("setup_asked", false)
+        set(value) = sp.edit().putBoolean("setup_asked", value).apply()
+
     val isConfigured: Boolean
         get() = serverUrl.startsWith("http") && deviceToken.isNotBlank()
 }
