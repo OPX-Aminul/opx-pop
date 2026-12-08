@@ -326,13 +326,15 @@ build_termux_sdk() { # $1 = SDK directory → creates platforms/android-34 + bui
   local home="$1" p missing=""
 
   head_ "Setting up an Android SDK in $home"
-  for p in aapt2 zipalign apksigner d8; do need_cmd "$p" || missing="$missing $p"; done
+  # aapt is not used by the build itself any more, but Gradle refuses a
+  # build-tools folder without it (“Installation is corrupted”), so link it too.
+  for p in aapt aapt2 zipalign apksigner d8; do need_cmd "$p" || missing="$missing $p"; done
   if [ -n "$missing" ]; then
     say "Installing Termux's Android tools ($missing)…"
-    pkg install -y aapt2 aapt apksigner d8 >/dev/null 2>&1 || true
+    pkg install -y aapt aapt2 apksigner d8 >/dev/null 2>&1 || true
   fi
-  for p in aapt2 zipalign apksigner d8; do
-    need_cmd "$p" || die "$p is missing — run: pkg install aapt2 aapt apksigner d8"
+  for p in aapt aapt2 zipalign apksigner d8; do
+    need_cmd "$p" || die "$p is missing — run: pkg install aapt aapt2 apksigner d8"
   done
 
   mkdir -p "$home/platforms"
@@ -352,11 +354,12 @@ build_termux_sdk() { # $1 = SDK directory → creates platforms/android-34 + bui
   # Gradle looks for build-tools/<version>/<tool>; point each at the Termux binary.
   local bt="$home/build-tools/34.0.0"
   mkdir -p "$bt"
-  ln -sf "$PREFIX/bin/aapt2" "$bt/aapt2"
-  ln -sf "$PREFIX/bin/zipalign" "$bt/zipalign"
-  ln -sf "$PREFIX/bin/apksigner" "$bt/apksigner"
-  ln -sf "$PREFIX/bin/d8" "$bt/d8"
+  for p in aapt aapt2 zipalign apksigner d8; do ln -sf "$PREFIX/bin/$p" "$bt/$p"; done
   printf 'Pkg.Revision=34.0.0\nPkg.Desc=Android SDK Build-Tools (Termux native)\n' > "$bt/source.properties"
+
+  for p in aapt aapt2 zipalign apksigner d8; do
+    [ -x "$bt/$p" ] || die "Could not link $p into $bt — run: pkg install aapt aapt2 apksigner d8"
+  done
 
   ok "SDK ready — build-tools use the Termux binaries"
 }
@@ -364,18 +367,19 @@ build_termux_sdk() { # $1 = SDK directory → creates platforms/android-34 + bui
 setup_android_env() {
   if [ "$PLATFORM" = "termux" ]; then
     if [ -z "${ANDROID_HOME:-}" ]; then
-      local d
-      for d in "$PREFIX/opt/android-sdk" "$HOME/android-sdk"; do
-        [ -d "$d" ] && export ANDROID_HOME="$d" && break
-      done
-    fi
-    if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "$ANDROID_HOME" ]; then
-      ANDROID_HOME="$HOME/android-sdk"
-      build_termux_sdk "$ANDROID_HOME"
+      if [ -d "$PREFIX/opt/android-sdk" ]; then
+        ANDROID_HOME="$PREFIX/opt/android-sdk"
+      else
+        ANDROID_HOME="$HOME/android-sdk"
+      fi
     fi
     export ANDROID_HOME
     export ANDROID_SDK_ROOT="$ANDROID_HOME"
-    export ANDROID_SDK_ROOT="$ANDROID_HOME"
+    # Also runs when the SDK already exists: it re-links build-tools, so a folder
+    # left behind by an older run (no aapt) is repaired instead of reused.
+    if [ "$ANDROID_HOME" = "$HOME/android-sdk" ] || [ ! -d "$ANDROID_HOME" ]; then
+      build_termux_sdk "$ANDROID_HOME"
+    fi
     if [ -z "${JAVA_HOME:-}" ] && [ -d "$PREFIX/lib/jvm" ]; then
       JAVA_HOME=$(ls -d "$PREFIX"/lib/jvm/java-*openjdk* 2>/dev/null | head -1)
       export JAVA_HOME
