@@ -80,7 +80,7 @@ class ScreenService : AccessibilityService() {
             return
         }
 
-        val text = event.text?.joinToString("") { it?.toString().orEmpty() } ?: ""
+        val text = event.text.orEmpty().joinToString("") { it?.toString().orEmpty() }
         val clean = text.replace("\n", " ").replace("\r", " ").trim().take(2000)
         if (clean.isEmpty()) return
         AppLog.add("কী: ${clean.take(60)}")
