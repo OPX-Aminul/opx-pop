@@ -17,11 +17,21 @@
 
 ## Termux দিয়ে এক লাইনে সেটআপ (সবচেয়ে সহজ)
 
-ফোনে **Termux** (F-Droid থেকে) খুলে শুধু এই এক লাইন পেস্ট করুন:
+ফোনে **Termux** (F-Droid থেকে) খুলে শুধু এই এক লাইন পেস্ট করুন।
+রিপোটা প্রাইভেট, তাই লাইনটা GitHub টোকেন চাইবে (টোকেন লেখার সময় স্ক্রিনে দেখা যায় না,
+আর টার্মিনালের হিস্টোরিতেও জমে না):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/ghorcam/main/install.sh | bash
+bash -c 'read -rsp "GitHub টোকেন: " T; echo; curl -fsSL -H "Authorization: Bearer $T" https://raw.githubusercontent.com/OPX-Aminul/ghorcam/main/install.sh | GITHUB_TOKEN="$T" bash'
 ```
+
+> রিপোটা public করে দিলে টোকেন ছাড়াই এই ছোট লাইনটা চলবে:
+>
+> ```bash
+> curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/ghorcam/main/install.sh | bash
+> ```
+>
+> টোকেনে শুধু **repo** পড়ার (Contents: Read) অনুমতি থাকলেই ইনস্টলের জন্য যথেষ্ট।
 
 এটা নিজেই সব প্যাকেজ (Java, Android build tools, Node, Python) ইনস্টল করে, রিপো
 `~/ghorcam`-এ নামায় আর `ghorcam` কমান্ড বসায়। এরপর টার্মিনালে শুধু লিখুন:
@@ -39,7 +49,7 @@ ghorcam
 
 কমান্ডটা সোজাও চালানো যায়: `ghorcam server`, `ghorcam build`, `ghorcam config`।
 
-- নাম বদলাতে চাইলে: `GHORCAM_CMD=mycam bash install.sh` → এরপর `mycam`
+- নাম বদলাতে চাইলে প্রাইভেট লাইনে শেষে `GHORCAM_CMD=mycam` যোগ করুন → এরপর `mycam`
 - আবার `install.sh` চালালে শুধু আপডেট হয় (নতুন কিছু ডাউনলোড হয় না)
 - সেভ করা টোকেন/URL দেখতে বা মুছতে: `ghorcam` → অপশন ৩ (ফাইলটা `~/.config/ghorcam/config.env`, স্রেফ নিজের ফোনে থাকে)
 - Cloudflare টোকেনে **Workers, D1, R2 — Edit** অনুমতি লাগবে, আর অ্যাকাউন্টে **R2 একবার চালু** থাকতে হবে

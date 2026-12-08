@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # ঘর ক্যামেরা — এক লাইনে সেটআপ (Termux)
 #
-#   curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/ghorcam/main/install.sh | bash
+#   (প্রাইভেট রিপো)  bash -c 'read -rsp "GitHub টোকেন: " T; echo; curl -fsSL \
+#     -H "Authorization: Bearer $T" https://raw.githubusercontent.com/OPX-Aminul/ghorcam/main/install.sh \
+#     | GITHUB_TOKEN="$T" bash'
+#
+#   (পাবলিক রিপো)   curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/ghorcam/main/install.sh | bash
 #
 # এই স্ক্রিপ্ট যা করে:
 #   ১. দরকারি প্যাকেজ ইনস্টল করে (Java, Android build tools, Node, Python)
@@ -12,7 +16,15 @@
 
 set -u
 
-REPO_URL="${GHORCAM_REPO:-https://github.com/OPX-Aminul/ghorcam.git}"
+SLUG="OPX-Aminul/ghorcam"
+PUBLIC_URL="https://github.com/${SLUG}.git"
+# প্রাইভেট রিপো হলে GITHUB_TOKEN দিলেই ক্লোন/আপডেট হবে
+if [ -n "${GITHUB_TOKEN:-}" ]; then
+  REPO_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${SLUG}.git"
+else
+  REPO_URL="$PUBLIC_URL"
+fi
+REPO_URL="${GHORCAM_REPO:-$REPO_URL}"
 DIR="${GHORCAM_HOME:-$HOME/ghorcam}"
 CMD_NAME="${GHORCAM_CMD:-ghorcam}"
 
@@ -78,15 +90,23 @@ fi
 step "রিপো নামানো হচ্ছে → $DIR"
 
 if [ -d "$DIR/.git" ]; then
-  git -C "$DIR" pull --ff-only >/dev/null 2>&1 && ok "আপডেট হয়েছে" || warn "আপডেট হয়নি — পুরোনো ভার্সনই চলবে"
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    git -C "$DIR" fetch --depth 1 "$REPO_URL" main >/dev/null 2>&1 \
+      && git -C "$DIR" reset --hard FETCH_HEAD >/dev/null 2>&1 \
+      && ok "আপডেট হয়েছে" || warn "আপডেট হয়নি — পুরোনো ভার্সনই চলবে"
+  else
+    git -C "$DIR" pull --ff-only >/dev/null 2>&1 && ok "আপডেট হয়েছে" || warn "আপডেট হয়নি — পুরোনো ভার্সনই চলবে"
+  fi
 elif [ -d "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
   warn "$DIR আগেই আছে কিন্তু git রিপো নয় — ওটা রেখেই এগোচ্ছি"
 else
   git clone --depth 1 "$REPO_URL" "$DIR" >/dev/null 2>&1 || {
-    warn "git clone ব্যর্থ। ইন্টারনেট দেখুন, অথবা নিজে ক্লোন করে আবার চালান:"
-    say "  git clone $REPO_URL $DIR"
+    warn "git clone ব্যর্থ। ইন্টারনেট/টোকেন দেখুন, অথবা নিজে ক্লোন করে আবার চালান:"
+    say "  git clone $PUBLIC_URL $DIR"
     exit 1
   }
+  # টোকেন যেন .git/config-এ জমে না থাকে
+  git -C "$DIR" remote set-url origin "$PUBLIC_URL" >/dev/null 2>&1 || true
   ok "নেমেছে"
 fi
 
