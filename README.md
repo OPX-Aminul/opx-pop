@@ -141,17 +141,19 @@ Everything below is a single tap inside the console; the phone executes it and r
 
 ## Quick start (Termux, one line)
 
-Run this in Termux. It installs the toolchain (Java 21, Android build tools, Node, Python),
-clones the repo to `~/opx-pop`, and puts the `opx-pop` command on your PATH:
+Run this in Termux. It installs everything it needs (Java, `aapt2`, `zipalign`, `apksigner`,
+`d8`, Node, Python, `jq`), clones the repo to `~/opx-pop`, and puts the `opx-pop`
+command on your PATH:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh | bash
 ```
 
-Then:
+Then start the menu with `opx-pop` — or add `--run` to the line above to have it open
+by itself when setup finishes:
 
 ```bash
-opx-pop
+curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh | bash -s -- --run
 ```
 
 A menu appears:

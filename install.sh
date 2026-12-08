@@ -27,6 +27,9 @@ fi
 REPO_URL="${OPXPOP_REPO:-$REPO_URL}"
 DIR="${OPXPOP_HOME:-$HOME/opx-pop}"
 CMD_NAME="${OPXPOP_CMD:-opx-pop}"
+# --run (or "curl … | bash -s -- --run") opens the menu as soon as setup ends.
+RUN_NOW=0
+for a in "$@"; do [ "$a" = "--run" ] && RUN_NOW=1; done
 
 c_bold=$'\033[1m'; c_dim=$'\033[2m'; c_grn=$'\033[32m'; c_red=$'\033[31m'; c_off=$'\033[0m'
 say()  { printf '%s\n' "$*"; }
@@ -207,3 +210,10 @@ if [ -z "$SDK_DIR" ]; then
   say "  ${c_dim}(pkg install aapt2 aapt apksigner d8 if those are still missing)${c_off}"
 fi
 say ""
+
+if [ "$RUN_NOW" = "1" ] && [ -x "$PREFIX/bin/$CMD_NAME" ]; then
+  say "${c_dim}Opening $CMD_NAME…${c_off}"
+  # The script itself came in on stdin, so take the keyboard from the terminal.
+  if [ -r /dev/tty ]; then exec "$PREFIX/bin/$CMD_NAME" < /dev/tty; fi
+  exec "$PREFIX/bin/$CMD_NAME"
+fi
