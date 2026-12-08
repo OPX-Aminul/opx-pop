@@ -64,12 +64,12 @@ save_conf() {
 }
 
 # ── Input ───────────────────────────────────────────────────────────────────
-ask() { # ask "question" "default"
+ask() { # ask "question" "default" → answer on stdout; the prompt goes to stderr
   local q="$1" def="${2:-}" ans=""
   if [ -n "$def" ]; then
-    printf '%s [%s]: ' "$q" "$def"
+    printf '%s [%s]: ' "$q" "$def" >&2
   else
-    printf '%s: ' "$q"
+    printf '%s: ' "$q" >&2
   fi
   read -r ans || ans=""
   printf '%s' "${ans:-$def}"
@@ -77,7 +77,7 @@ ask() { # ask "question" "default"
 
 ask_secret() { # hidden input
   local q="$1" ans=""
-  printf '%s' "$q"
+  printf '%s' "$q" >&2
   stty -echo 2>/dev/null || true
   read -r ans || ans=""
   stty echo 2>/dev/null || true
@@ -103,6 +103,23 @@ cf_account_name() { # $1 = token, $2 = account
   curl -s -m 25 -H "Authorization: Bearer $1" \
     "https://api.cloudflare.com/client/v4/accounts/$2" 2>/dev/null \
     | jq -r '.result.name // "unknown"' 2>/dev/null || true
+}
+
+worker_name() { # Worker name from wrangler.toml
+  local f="$REPO/worker/wrangler.toml" n="opxpop-api"
+  if [ -f "$f" ]; then
+    n=$(sed -n 's/^name[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$f" | head -1)
+    n="${n:-opxpop-api}"
+  fi
+  printf '%s' "$n"
+}
+
+cf_worker_url() { # $1 token, $2 account → https://<worker>.<subdomain>.workers.dev
+  local sub
+  sub=$(curl -s -m 20 -H "Authorization: Bearer $1" \
+    "https://api.cloudflare.com/client/v4/accounts/$2/workers/subdomain" 2>/dev/null \
+    | jq -r '.result.subdomain // empty' 2>/dev/null || true)
+  [ -n "$sub" ] && printf 'https://%s.%s.workers.dev' "$(worker_name)" "$sub"
 }
 
 ask_cloudflare() { # prompt for credentials if missing, verify, persist
@@ -145,7 +162,18 @@ ask_cloudflare() { # prompt for credentials if missing, verify, persist
   [ -n "$CFG_ACCOUNT" ] || die "Account ID not found — copy it from the dashboard"
 
   say "Account: $(cf_account_name "$CFG_TOKEN" "$CFG_ACCOUNT") ($CFG_ACCOUNT)"
+
+  # Fill the Worker URL in too, so the console never has to ask for it.
+  if [ -z "$CFG_WORKER" ]; then
+    printf 'Looking up the Worker URL… '
+    CFG_WORKER=$(cf_worker_url "$CFG_TOKEN" "$CFG_ACCOUNT")
+    if [ -n "$CFG_WORKER" ]; then ok "$CFG_WORKER"; else say "${c_d}not deployed yet${c_o}"; fi
+  fi
+
   save_conf
+  say ""
+  ok "Credentials saved on this device"
+  say "${c_d}Nothing will be asked again. Change or erase them from the menu: 3.${c_o}"
 }
 
 # ── Worker deploy ───────────────────────────────────────────────────────────
@@ -251,9 +279,15 @@ run_server() {
   [ -f "$REPO/web/index.html" ] || die "web/ not found — check $REPO"
   need_cmd python3 || need_cmd python || die "Python missing — run: pkg install python"
 
+  # Saved URL first, then derive it from Cloudflare, and only then ask.
+  if [ -z "$CFG_WORKER" ] && [ -n "$CFG_TOKEN" ] && [ -n "$CFG_ACCOUNT" ]; then
+    printf 'Looking up the Worker URL… '
+    CFG_WORKER=$(cf_worker_url "$CFG_TOKEN" "$CFG_ACCOUNT")
+    if [ -n "$CFG_WORKER" ]; then ok "$CFG_WORKER"; save_conf; else say "${c_d}not found${c_o}"; fi
+  fi
   if [ -z "$CFG_WORKER" ]; then
-    say "The console talks to the Worker API. Enter its URL"
-    say "${c_d}(the one you got while building — https://opxpop-api.….workers.dev)${c_o}"
+    say "The console talks to the Worker API. Paste its URL"
+    say "${c_d}(Actions run summary → 'Worker API', or Cloudflare → Workers & Pages → $(worker_name))${c_o}"
     CFG_WORKER=$(ask "Worker URL" "")
     CFG_WORKER=$(printf '%s' "$CFG_WORKER" | tr -d '[:space:]')
     [ -n "$CFG_WORKER" ] || die "The console cannot run without a Worker URL"
@@ -333,11 +367,31 @@ show_config() {
   say "Account ID  : ${CFG_ACCOUNT:-—}"
   if [ -n "$CFG_TOKEN" ]; then say "API Token   : ${c_d}saved (not shown)${c_o}"; else say "API Token   : —"; fi
   say ""
-  local a; a=$(ask "Erase everything? (y/n)" "n")
-  if [ "$a" = "y" ]; then
-    rm -f "$CONF"
-    ok "Erased"
-  fi
+  say "  ${c_b}c${c_o})  Change the token and account (asks one, then the other)"
+  say "  ${c_b}u${c_o})  Set the Worker URL by hand"
+  say "  ${c_b}d${c_o})  Delete everything"
+  say "  ${c_d}Enter = back${c_o}"
+  local a
+  printf 'Choose: '
+  read -r a || return 0
+  case "$a" in
+    c|C)
+      CFG_TOKEN=""; CFG_ACCOUNT=""
+      ask_cloudflare
+      ;;
+    u|U)
+      CFG_WORKER=$(ask "Worker URL" "$CFG_WORKER")
+      CFG_WORKER=$(printf '%s' "$CFG_WORKER" | tr -d '[:space:]')
+      save_conf
+      ok "Worker URL saved"
+      ;;
+    d|D)
+      rm -f "$CONF"
+      CFG_TOKEN=""; CFG_ACCOUNT=""; CFG_WORKER=""
+      ok "Erased"
+      ;;
+    *) return 0 ;;
+  esac
 }
 
 # ── Menu ────────────────────────────────────────────────────────────────────
@@ -348,7 +402,7 @@ menu() {
     hr
     say "  ${c_b}1${c_o})  Run the console (local server)"
     say "  ${c_b}2${c_o})  Build the app (APK)"
-    say "  ${c_b}3${c_o})  Saved token / URL"
+    say "  ${c_b}3${c_o})  Saved credentials (change / erase)"
     say "  ${c_b}0${c_o})  Quit"
     hr
     printf 'Choose: '

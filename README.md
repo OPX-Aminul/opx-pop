@@ -158,9 +158,17 @@ A menu appears:
 
 | Option | What it does |
 |---|---|
-| **1 — Run server / panel** | Serves the console from the phone itself at `http://127.0.0.1:8080` (or `http://<phone-ip>:8080` on the same Wi-Fi). Asks for your Worker URL the first time and remembers it. |
-| **2 — Build the app (APK)** | Asks for your Cloudflare **API token** and **account ID** (token input is hidden), verifies them, creates/reuses D1 + R2, deploys the Worker, then builds the APK and leaves it at `~/OPXPop.apk`. Offers to install it. |
-| **3 — Saved token / URL** | Show or erase what is stored in `~/.config/opx-pop/config.env` (mode 600, never leaves the phone). |
+| **1 — Run server / panel** | Serves the console from the phone itself at `http://127.0.0.1:8080` (or `http://<phone-ip>:8080` on the same Wi-Fi). Uses the saved Worker URL, or looks it up from your saved Cloudflare account — it only asks if it knows neither. |
+| **2 — Build the app (APK)** | The first run asks for your Cloudflare **API token** (hidden) and then your **account ID**, verifies both, and saves them. After that it never asks again: it creates/reuses D1 + R2, deploys the Worker, records its URL, then builds the APK at `~/OPXPop.apk` and offers to install it. |
+| **3 — Saved credentials (change / erase)** | Shows what is stored in `~/.config/opx-pop/config.env` (mode 600, never leaves the phone). `c` changes the token and account (one prompt after the other), `u` sets the Worker URL by hand, `d` erases everything. |
+
+### Where the Worker URL comes from
+
+You never have to hunt for it — the phone stores it the moment it is known. If you do need it:
+
+- **GitHub Actions** — open the finished run of **Deploy & APK Release**; the run summary lists **Worker API** (`https://opxpop-api.<subdomain>.workers.dev`) and **Admin console**.
+- **Cloudflare dashboard** — *Workers & Pages* → the Worker named `opxpop-api` → its `*.workers.dev` URL.
+- **On the phone** — `opx-pop` → **2** prints it and saves it; `opx-pop` → **3** shows it.
 
 Direct commands are available too:
 
