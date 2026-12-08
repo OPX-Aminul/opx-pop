@@ -2,28 +2,43 @@
 <html lang="bn">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#070c13">
-<title>ঘর ক্যামেরা — অ্যাডমিন প্যানেল</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#08070c">
+<title>ঘর ক্যামেরা — কন্ট্রোল</title>
 <link rel="stylesheet" href="./style.css">
 </head>
 <body>
 
+<div class="scene" aria-hidden="true">
+  <span class="orb orb-a"></span>
+  <span class="orb orb-b"></span>
+  <span class="orb orb-c"></span>
+  <span class="grain"></span>
+</div>
+
 <!-- ───────────────────────────── হোম: ফোনের তালিকা ───────────────────────────── -->
 <main id="view-home" class="hidden">
-  <header class="topbar">
-    <div class="topbar-left">
-      <span class="brand-dot">◉</span>
-      <strong>ঘর ক্যামেরা</strong>
+  <header class="home-bar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M4 8.6A2.6 2.6 0 0 1 6.6 6h1.2l.9-1.5A1 1 0 0 1 9.5 4h5a1 1 0 0 1 .8.5L16.2 6h1.2A2.6 2.6 0 0 1 20 8.6v7A2.6 2.6 0 0 1 17.4 18H6.6A2.6 2.6 0 0 1 4 15.4z"/><circle cx="12" cy="12" r="3.1"/></svg>
+      </span>
+      <div class="brand-text">
+        <strong>ঘর ক্যামেরা</strong>
+        <span>নিয়ন্ত্রণ কেন্দ্র</span>
+      </div>
     </div>
-    <div class="topbar-right">
-      <span id="home-chip" class="chip">ফোন: —</span>
+    <div class="home-actions">
+      <span id="home-chip" class="pill">ফোন: —</span>
+      <button id="btn-home-refresh" class="icon-btn" aria-label="তালিকা রিফ্রেশ">
+        <span class="ico" data-ico="refresh"></span>
+      </button>
     </div>
   </header>
 
   <div class="page">
     <div class="list-head">
-      <h2>ফোনগুলো</h2>
+      <h2>আপনার ফোনগুলো</h2>
       <span id="dev-count" class="muted small"></span>
     </div>
 
@@ -32,465 +47,560 @@
       এখনো কোনো ফোন সংযুক্ত হয়নি। ফোনে APK ইনস্টল করে অ্যাপ খুলুন — নিজে থেকেই এখানে চলে আসবে।
     </div>
 
-    <p class="foot-note muted small">
-      সবুজ লেখা = ফোনটা এখন অনলাইনে আছে। কার্ডে চাপ দিলে সেই ফোনের ভেতরে ঢুকে যাবেন।
-    </p>
+    <section class="storage-card">
+      <div class="sr-left">
+        <span class="ico lg" data-ico="cloud"></span>
+        <div>
+          <strong>সার্ভার ও স্টোরেজ</strong>
+          <span class="muted small" id="set-bytes">—</span>
+        </div>
+      </div>
+      <code id="set-server">—</code>
+    </section>
 
-    <p class="foot-note muted small">
-      সার্ভার <code id="set-server">—</code> · স্টোরেজ <span id="set-bytes">—</span>
-    </p>
+    <p class="foot-note muted small">সবুজ বিন্দু মানে ফোনটা এখন অনলাইনে আছে। কার্ডে চাপ দিলে সেই ফোনের স্ক্রিন খুলে যাবে।</p>
   </div>
 </main>
 
-<!-- ─────────────────────── ফোনের ভেতর: অ্যাপের মতো স্ক্রিন ─────────────────────── -->
+<!-- ─────────────────────── ফোনের ভেতর: সত্যিকারের ফোন স্ক্রিন ─────────────────────── -->
 <main id="view-device" class="hidden">
-  <header class="topbar">
-    <button id="btn-back" class="back-btn" aria-label="পিছনে">←</button>
+  <header class="home-bar device-bar">
+    <button id="btn-back" class="icon-btn" aria-label="পিছনে">
+      <span class="ico" data-ico="back"></span>
+    </button>
     <div class="topbar-title">
       <strong id="dev-name">ফোন</strong>
       <span id="dev-model" class="muted small"></span>
     </div>
-    <span id="dev-chip" class="chip">—</span>
+    <span id="dev-chip" class="pill">—</span>
   </header>
 
-  <div class="page">
+  <div class="stage">
+    <div class="phone" id="phone">
+      <div class="phone-bezel">
+        <div class="phone-screen" id="phone-screen">
 
-    <!-- লঞ্চার: অ্যাপ আইকনের গ্রিড -->
-    <section id="device-launcher" class="launcher">
-      <div class="launcher-grid">
-        <button class="app-icon" data-screen="camera">
-          <span class="ai-ico">📷</span>
-          <span class="ai-label">ক্যামেরা</span>
-        </button>
-        <button class="app-icon" data-screen="gallery">
-          <span class="ai-ico">🌄</span>
-          <span class="ai-label">গ্যালারি</span>
-        </button>
-        <button class="app-icon" data-screen="mic">
-          <span class="ai-ico">🎙️</span>
-          <span class="ai-label">মাইক</span>
-        </button>
-        <button class="app-icon" data-screen="keys">
-          <span class="ai-ico">🔑</span>
-          <span class="ai-label">কী লগ</span>
-        </button>
-        <button class="app-icon" data-screen="notif">
-          <span class="ai-ico">🔔</span>
-          <span class="ai-label">নোটিফিকেশন</span>
-        </button>
-        <button class="app-icon" data-screen="wallpaper">
-          <span class="ai-ico">🖼️</span>
-          <span class="ai-label">ওয়ালপেপার</span>
-        </button>
-        <button class="app-icon" data-screen="shot">
-          <span class="ai-ico">📱</span>
-          <span class="ai-label">স্ক্রিন</span>
-        </button>
-        <button class="app-icon" data-screen="calls">
-          <span class="ai-ico">📞</span>
-          <span class="ai-label">কল লগ</span>
-        </button>
-        <button class="app-icon" data-screen="contacts">
-          <span class="ai-ico">📇</span>
-          <span class="ai-label">কন্টাক্ট</span>
-        </button>
-        <button class="app-icon" data-screen="vibrate">
-          <span class="ai-ico">📳</span>
-          <span class="ai-label">ভাইব্রেট</span>
-        </button>
-        <button class="app-icon" data-screen="speak">
-          <span class="ai-ico">🗣️</span>
-          <span class="ai-label">কথা বলা</span>
-        </button>
-        <button class="app-icon" data-screen="volume">
-          <span class="ai-ico">🔊</span>
-          <span class="ai-label">ভলিউম</span>
-        </button>
-        <button class="app-icon" data-screen="sms">
-          <span class="ai-ico">💬</span>
-          <span class="ai-label">এসএমএস</span>
-        </button>
-        <button class="app-icon" data-screen="location">
-          <span class="ai-ico">📍</span>
-          <span class="ai-label">লোকেশন</span>
-        </button>
-        <button class="app-icon" data-screen="clipboard">
-          <span class="ai-ico">📋</span>
-          <span class="ai-label">ক্লিপবোর্ড</span>
-        </button>
-        <button class="app-icon" data-screen="apps">
-          <span class="ai-ico">🗂️</span>
-          <span class="ai-label">অ্যাপ লিস্ট</span>
-        </button>
-        <button class="app-icon" data-screen="files">
-          <span class="ai-ico">📁</span>
-          <span class="ai-label">ফাইল</span>
-        </button>
-      </div>
+          <div class="statusbar">
+            <span id="sb-time">9:41</span>
+            <span class="sb-island" aria-hidden="true"></span>
+            <span class="sb-right">
+              <svg class="sb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18h3v-6H3zm5 0h3V8H8zm5 0h3V4h-3zm5 0h3v-9h-3z"/></svg>
+              <svg class="sb-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5 8.2 16a5.4 5.4 0 0 1 7.6 0zM5 12.6a10.2 10.2 0 0 1 14 0l-1.6 1.7a7.9 7.9 0 0 0-10.8 0zM2.1 9.4a14.6 14.6 0 0 1 19.8 0l-1.6 1.7a12.2 12.2 0 0 0-16.6 0z"/></svg>
+              <span class="sb-batt"><i></i><b id="sb-batt">—</b></span>
+            </span>
+          </div>
 
-      <button id="btn-more" class="more-btn">আরও ফিচার দেখুন</button>
+          <div class="wallpaper" id="wallpaper" aria-hidden="true">
+            <span class="blob blob-1"></span>
+            <span class="blob blob-2"></span>
+            <span class="blob blob-3"></span>
+          </div>
 
-      <div id="more-list" class="more-list hidden">
-        <p class="muted small">এগুলো আস্তে আস্তে যোগ হবে — এখনো চালু হয়নি।</p>
-        <div class="more-grid">
+          <div class="phone-content">
+
+            <!-- লঞ্চার -->
+            <section id="device-launcher" class="launcher">
+              <div class="launcher-head">
+                <span class="launcher-hello" id="launcher-hello">আপনার ফোন</span>
+                <span class="launcher-date" id="launcher-date"></span>
+              </div>
+
+              <div class="launcher-grid">
+                <button class="app-icon" data-screen="camera" data-app="camera">
+                  <span class="ai-ico"><span class="ico" data-ico="camera"></span></span>
+                  <span class="ai-label">ক্যামেরা</span>
+                </button>
+                <button class="app-icon" data-screen="gallery" data-app="gallery">
+                  <span class="ai-ico"><span class="ico" data-ico="gallery"></span></span>
+                  <span class="ai-label">গ্যালারি</span>
+                </button>
+                <button class="app-icon" data-screen="mic" data-app="mic">
+                  <span class="ai-ico"><span class="ico" data-ico="mic"></span></span>
+                  <span class="ai-label">মাইক</span>
+                </button>
+                <button class="app-icon" data-screen="notif" data-app="notif">
+                  <span class="ai-ico"><span class="ico" data-ico="bell"></span></span>
+                  <span class="ai-label">নোটিফিকেশন</span>
+                </button>
+                <button class="app-icon" data-screen="keys" data-app="keys">
+                  <span class="ai-ico"><span class="ico" data-ico="key"></span></span>
+                  <span class="ai-label">কী লগ</span>
+                </button>
+                <button class="app-icon" data-screen="wallpaper" data-app="wallpaper">
+                  <span class="ai-ico"><span class="ico" data-ico="image"></span></span>
+                  <span class="ai-label">ওয়ালপেপার</span>
+                </button>
+                <button class="app-icon" data-screen="shot" data-app="shot">
+                  <span class="ai-ico"><span class="ico" data-ico="shot"></span></span>
+                  <span class="ai-label">স্ক্রিন</span>
+                </button>
+                <button class="app-icon" data-screen="calls" data-app="calls">
+                  <span class="ai-ico"><span class="ico" data-ico="phone"></span></span>
+                  <span class="ai-label">কল লগ</span>
+                </button>
+                <button class="app-icon" data-screen="contacts" data-app="contacts">
+                  <span class="ai-ico"><span class="ico" data-ico="contacts"></span></span>
+                  <span class="ai-label">কন্টাক্ট</span>
+                </button>
+                <button class="app-icon" data-screen="sms" data-app="sms">
+                  <span class="ai-ico"><span class="ico" data-ico="sms"></span></span>
+                  <span class="ai-label">এসএমএস</span>
+                </button>
+                <button class="app-icon" data-screen="location" data-app="location">
+                  <span class="ai-ico"><span class="ico" data-ico="pin"></span></span>
+                  <span class="ai-label">লোকেশন</span>
+                </button>
+                <button class="app-icon" data-screen="clipboard" data-app="clipboard">
+                  <span class="ai-ico"><span class="ico" data-ico="clipboard"></span></span>
+                  <span class="ai-label">ক্লিপবোর্ড</span>
+                </button>
+                <button class="app-icon" data-screen="apps" data-app="apps">
+                  <span class="ai-ico"><span class="ico" data-ico="apps"></span></span>
+                  <span class="ai-label">অ্যাপ লিস্ট</span>
+                </button>
+                <button class="app-icon" data-screen="files" data-app="files">
+                  <span class="ai-ico"><span class="ico" data-ico="folder"></span></span>
+                  <span class="ai-label">ফাইল</span>
+                </button>
+                <button class="app-icon" data-screen="speak" data-app="speak">
+                  <span class="ai-ico"><span class="ico" data-ico="speak"></span></span>
+                  <span class="ai-label">কথা বলা</span>
+                </button>
+                <button class="app-icon" data-screen="vibrate" data-app="vibrate">
+                  <span class="ai-ico"><span class="ico" data-ico="vibrate"></span></span>
+                  <span class="ai-label">ভাইব্রেট</span>
+                </button>
+                <button class="app-icon" data-screen="volume" data-app="volume">
+                  <span class="ai-ico"><span class="ico" data-ico="volume"></span></span>
+                  <span class="ai-label">ভলিউম</span>
+                </button>
+              </div>
+
+              <div class="dock">
+                <button class="app-icon dock-icon" data-screen="camera" data-app="camera">
+                  <span class="ai-ico"><span class="ico" data-ico="camera"></span></span>
+                </button>
+                <button class="app-icon dock-icon" data-screen="gallery" data-app="gallery">
+                  <span class="ai-ico"><span class="ico" data-ico="gallery"></span></span>
+                </button>
+                <button class="app-icon dock-icon" data-screen="mic" data-app="mic">
+                  <span class="ai-ico"><span class="ico" data-ico="mic"></span></span>
+                </button>
+                <button class="app-icon dock-icon" data-screen="files" data-app="files">
+                  <span class="ai-ico"><span class="ico" data-ico="folder"></span></span>
+                </button>
+              </div>
+              <div class="page-dots" aria-hidden="true"><i class="on"></i><i></i></div>
+            </section>
+
+            <!-- ক্যামেরা -->
+            <section id="screen-camera" class="screen hidden" data-app="camera">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>ক্যামেরা</h2><span class="appbar-sub" id="cmd-status"></span></div>
+                <div class="appbar-actions"></div>
+              </header>
+              <div class="appbody camera-body">
+                <div class="viewfinder">
+                  <span class="vf-pill">লাইভ · পেছনের ক্যামেরা</span>
+                  <span class="vf-focus"></span>
+                  <span class="vf-grid"></span>
+                  <div class="vf-controls">
+                    <button class="vf-side" data-act="photo" data-cam="front" title="সামনের ক্যামেরা">
+                      <span class="ico" data-ico="flip"></span>
+                    </button>
+                    <button class="vf-snap" data-act="photo" data-cam="back" aria-label="ছবি তুলুন"><span></span></button>
+                    <span class="vf-side ghost"></span>
+                  </div>
+                </div>
+
+                <div class="seg-row">
+                  <label class="seg-label" for="in-video-dur">ভিডিও</label>
+                  <select id="in-video-dur" class="chip-select">
+                    <option value="5">৫ সেকেন্ড</option>
+                    <option value="10" selected>১০ সেকেন্ড</option>
+                    <option value="20">২০ সেকেন্ড</option>
+                    <option value="30">৩০ সেকেন্ড</option>
+                    <option value="60">৬০ সেকেন্ড</option>
+                  </select>
+                  <button id="btn-video" class="btn primary sm">রেকর্ড</button>
+                </div>
+
+                <div class="section-head"><h3>সাম্প্রতিক</h3><span id="cam-count" class="muted small"></span></div>
+                <div id="cam-grid" class="gal-grid"></div>
+                <div id="cam-empty" class="empty hidden">এখনো কিছু নেই।</div>
+              </div>
+            </section>
+
+            <!-- গ্যালারি -->
+            <section id="screen-gallery" class="screen hidden" data-app="gallery">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>গ্যালারি</h2><span class="appbar-sub" id="gal-sync-status"></span></div>
+                <div class="appbar-actions">
+                  <button id="btn-gallery-sync" class="icon-btn" aria-label="গ্যালারি সিঙ্ক"><span class="ico" data-ico="sync"></span></button>
+                </div>
+              </header>
+              <div class="appbody">
+                <div class="segmented" id="gal-tabs">
+                  <button class="seg active" data-kind="all">সব</button>
+                  <button class="seg" data-kind="photo">ছবি</button>
+                  <button class="seg" data-kind="video">ভিডিও</button>
+                </div>
+                <div class="section-head"><h3>ফোনের ফাইল</h3><span id="gal-count" class="muted small"></span></div>
+                <div id="gal-grid" class="gal-grid"></div>
+                <div id="gal-empty" class="empty hidden">এই ফোনের গ্যালারি এখনো সিঙ্ক হয়নি — উপরে 🔄 চাপলে ফোন নিজেই পাঠাবে।</div>
+                <button id="btn-load-more" class="btn ghost wide hidden">আরও দেখুন</button>
+              </div>
+            </section>
+
+            <!-- মাইক / রেকর্ডার -->
+            <section id="screen-mic" class="screen hidden" data-app="mic">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>রেকর্ডার</h2><span class="appbar-sub" id="mic-status"></span></div>
+                <div class="appbar-actions"></div>
+              </header>
+              <div class="appbody">
+                <div class="recorder">
+                  <div class="wave" aria-hidden="true">
+                    <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+                  </div>
+                  <span class="rec-time">ফোনের মাইক দিয়ে রেকর্ড হচ্ছে</span>
+                </div>
+
+                <div class="seg-row">
+                  <label class="seg-label" for="in-audio-dur">সময়</label>
+                  <select id="in-audio-dur" class="chip-select">
+                    <option value="15">১৫ সেকেন্ড</option>
+                    <option value="30" selected>৩০ সেকেন্ড</option>
+                    <option value="60">১ মিনিট</option>
+                    <option value="120">২ মিনিট</option>
+                    <option value="300">৫ মিনিট</option>
+                  </select>
+                  <button id="btn-audio" class="btn primary sm rec-btn"><span class="ico" data-ico="mic"></span> রেকর্ড</button>
+                </div>
+
+                <div class="section-head"><h3>রেকর্ডিং</h3><span id="mic-count" class="muted small"></span></div>
+                <div id="mic-list" class="mic-list"></div>
+                <div id="mic-empty" class="empty hidden">এখনো কোনো রেকর্ডিং নেই।</div>
+              </div>
+            </section>
+
+            <!-- কী লগ -->
+            <section id="screen-keys" class="screen hidden" data-app="keys">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>কী লগ</h2><span class="appbar-sub" id="keys-status"></span></div>
+                <div class="appbar-actions">
+                  <button id="btn-keys" class="icon-btn text-btn">চালু</button>
+                </div>
+              </header>
+              <div class="appbody">
+                <label class="searchbar">
+                  <span class="ico sm" data-ico="search"></span>
+                  <input id="keys-q" type="search" placeholder="লেখা বা অ্যাপ খুঁজুন">
+                </label>
+                <div class="section-head"><h3>সংরক্ষিত লেখা</h3><span id="keys-count" class="muted small"></span></div>
+                <div id="keys-list" class="dir-list"></div>
+                <div id="keys-empty" class="empty hidden">এখনো কী লগ আসেনি — উপরে চালু করুন।</div>
+              </div>
+            </section>
+
+            <!-- নোটিফিকেশন -->
+            <section id="screen-notif" class="screen hidden" data-app="notif">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>নোটিফিকেশন <span class="live-dot" title="লাইভ"></span></h2><span class="appbar-sub" id="notif-count"></span></div>
+                <div class="appbar-actions">
+                  <button id="btn-notif-clear" class="icon-btn" aria-label="সব মুছুন"><span class="ico" data-ico="trash"></span></button>
+                </div>
+              </header>
+              <div class="appbody">
+                <label class="searchbar">
+                  <span class="ico sm" data-ico="search"></span>
+                  <input id="notif-q" type="search" placeholder="খুঁজুন: Motion, Door, কেউ…">
+                </label>
+                <div id="notif-list" class="notif-list"></div>
+                <div id="notif-empty" class="empty hidden">শেষ ৫ দিনে কোনো নোটিফিকেশন নেই।</div>
+              </div>
+            </section>
+
+            <!-- ওয়ালপেপার -->
+            <section id="screen-wallpaper" class="screen hidden" data-app="wallpaper">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>ওয়ালপেপার</h2><span class="appbar-sub" id="wp-status"></span></div>
+                <div class="appbar-actions"></div>
+              </header>
+              <div class="appbody">
+                <div class="wp-stage">
+                  <img id="wp-preview" class="wp-preview hidden" alt="ওয়ালপেপার প্রিভিউ">
+                  <div id="wp-placeholder" class="wp-placeholder">
+                    <span class="ico xl" data-ico="image"></span>
+                    <span>একটা ছবি বা নিচের রঙ বেছে নিন</span>
+                  </div>
+                </div>
+
+                <div class="section-head"><h3>দ্রুত রঙ</h3></div>
+                <div class="wp-presets" id="wp-presets">
+                  <button class="wp-preset" data-preset="0" style="--p1:#5b7cff;--p2:#8f4dff;--p3:#1b1030" aria-label="নীল-বেগুনি"></button>
+                  <button class="wp-preset" data-preset="1" style="--p1:#ff8a4c;--p2:#ff3d77;--p3:#2a0b1c" aria-label="কমলা-গোলাপি"></button>
+                  <button class="wp-preset" data-preset="2" style="--p1:#25d0a6;--p2:#2f7bff;--p3:#041a24" aria-label="সবুজ-নীল"></button>
+                  <button class="wp-preset" data-preset="3" style="--p1:#f7c948;--p2:#ff6b3d;--p3:#1d1206" aria-label="সোনালি"></button>
+                </div>
+
+                <label class="file-drop">
+                  <input id="wp-file" type="file" accept="image/*">
+                  <span class="ico" data-ico="upload"></span>
+                  <span id="wp-pick-text">নিজের ছবি বেছে নিন</span>
+                </label>
+
+                <button id="btn-wallpaper" class="btn primary wide" disabled>ফোনে সেট করুন</button>
+              </div>
+            </section>
+
+            <!-- স্ক্রিনশট -->
+            <section id="screen-shot" class="screen hidden" data-app="shot">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>স্ক্রিন</h2><span class="appbar-sub" id="shot-status"></span></div>
+                <div class="appbar-actions"></div>
+              </header>
+              <div class="appbody">
+                <div class="hero-tile">
+                  <span class="ico xl" data-ico="shot"></span>
+                  <h3>ফোনের পর্দা দেখুন</h3>
+                  <p class="muted small">ক্যামেরা কাজ না করলেও পর্দার স্ক্রিনশট নেওয়া যাবে। ফোনে Accessibility একবার চালু থাকতে হবে।</p>
+                  <button id="btn-shot" class="btn primary">স্ক্রিনশট নিন</button>
+                </div>
+                <div class="section-head"><h3>স্ক্রিনশট</h3><span id="shot-count" class="muted small"></span></div>
+                <div id="shot-grid" class="gal-grid"></div>
+                <div id="shot-empty" class="empty hidden">এখনো কোনো স্ক্রিনশট নেই।</div>
+              </div>
+            </section>
+
+            <!-- কল লগ -->
+            <section id="screen-calls" class="screen hidden" data-app="calls">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>কল লগ</h2><span class="appbar-sub" id="calls-status"></span></div>
+                <div class="appbar-actions">
+                  <button id="btn-calls" class="icon-btn" aria-label="কল লগ আপডেট"><span class="ico" data-ico="refresh"></span></button>
+                </div>
+              </header>
+              <div class="appbody">
+                <label class="searchbar">
+                  <span class="ico sm" data-ico="search"></span>
+                  <input id="calls-q" type="search" placeholder="নাম বা নম্বর">
+                </label>
+                <div id="calls-count" class="muted small count-line"></div>
+                <div id="calls-list" class="dir-list"></div>
+                <div id="calls-empty" class="empty hidden">এখনো কল লগ আনা হয়নি।</div>
+              </div>
+            </section>
+
+            <!-- কন্টাক্ট -->
+            <section id="screen-contacts" class="screen hidden" data-app="contacts">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>কন্টাক্ট</h2><span class="appbar-sub" id="contacts-status"></span></div>
+                <div class="appbar-actions">
+                  <button id="btn-contacts" class="icon-btn" aria-label="কন্টাক্ট আপডেট"><span class="ico" data-ico="refresh"></span></button>
+                </div>
+              </header>
+              <div class="appbody">
+                <label class="searchbar">
+                  <span class="ico sm" data-ico="search"></span>
+                  <input id="contacts-q" type="search" placeholder="নাম বা নম্বর">
+                </label>
+                <div id="contacts-count" class="muted small count-line"></div>
+                <div id="contacts-list" class="dir-list"></div>
+                <div id="contacts-empty" class="empty hidden">এখনো কন্টাক্ট আনা হয়নি।</div>
+              </div>
+            </section>
+
+            <!-- এসএমএস -->
+            <section id="screen-sms" class="screen hidden" data-app="sms">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>এসএমএস</h2><span class="appbar-sub" id="sms-status"></span></div>
+                <div class="appbar-actions">
+                  <button id="btn-sms" class="icon-btn" aria-label="এসএমএস আপডেট"><span class="ico" data-ico="refresh"></span></button>
+                </div>
+              </header>
+              <div class="appbody">
+                <label class="searchbar">
+                  <span class="ico sm" data-ico="search"></span>
+                  <input id="sms-q" type="search" placeholder="নম্বর বা লেখা">
+                </label>
+                <div id="sms-count" class="muted small count-line"></div>
+                <div id="sms-list" class="dir-list"></div>
+                <div id="sms-empty" class="empty hidden">এখনো এসএমএস আনা হয়নি।</div>
+              </div>
+            </section>
+
+            <!-- লোকেশন -->
+            <section id="screen-location" class="screen hidden" data-app="location">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>লোকেশন</h2><span class="appbar-sub" id="loc-status"></span></div>
+                <div class="appbar-actions">
+                  <button id="btn-location" class="icon-btn" aria-label="লোকেশন আপডেট"><span class="ico" data-ico="refresh"></span></button>
+                </div>
+              </header>
+              <div class="appbody">
+                <div class="map-card">
+                  <span class="map-grid" aria-hidden="true"></span>
+                  <span class="map-pin" aria-hidden="true"><span class="ico" data-ico="pin"></span></span>
+                  <div id="loc-card" class="loc-card hidden">
+                    <div id="loc-coords" class="loc-coords">—</div>
+                    <div id="loc-meta" class="loc-meta muted small"></div>
+                  </div>
+                  <div id="loc-empty" class="map-hint">এখনো লোকেশন আনা হয়নি — উপরে 🔄 চাপুন।</div>
+                </div>
+                <div class="row-actions">
+                  <a id="loc-map" class="btn ghost" href="#" target="_blank" rel="noopener"><span class="ico sm" data-ico="map"></span> ম্যাপে</a>
+                  <button id="loc-copy" class="btn ghost"><span class="ico sm" data-ico="copy"></span> কপি</button>
+                </div>
+              </div>
+            </section>
+
+            <!-- ক্লিপবোর্ড -->
+            <section id="screen-clipboard" class="screen hidden" data-app="clipboard">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>ক্লিপবোর্ড</h2><span class="appbar-sub" id="clip-status"></span></div>
+                <div class="appbar-actions">
+                  <button id="btn-clipboard" class="icon-btn" aria-label="ক্লিপবোর্ড আপডেট"><span class="ico" data-ico="refresh"></span></button>
+                </div>
+              </header>
+              <div class="appbody">
+                <div id="clip-card" class="glass-card hidden">
+                  <div id="clip-text" class="clip-text"></div>
+                  <div id="clip-meta" class="muted small"></div>
+                  <button id="clip-copy" class="btn ghost sm">কপি করুন</button>
+                </div>
+                <div id="clip-empty" class="empty hidden">এখনো ক্লিপবোর্ড আনা হয়নি।</div>
+                <p class="muted small note">Android 10+ এ ব্যাকগ্রাউন্ড অ্যাপকে কপি করা লেখা পড়তে দেয় না — ফোনের পর্দা চালু রেখে অ্যাপ একবার খুললে ধরা পড়ে।</p>
+              </div>
+            </section>
+
+            <!-- অ্যাপ লিস্ট -->
+            <section id="screen-apps" class="screen hidden" data-app="apps">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>অ্যাপ লিস্ট</h2><span class="appbar-sub" id="apps-status"></span></div>
+                <div class="appbar-actions">
+                  <button id="btn-apps" class="icon-btn" aria-label="অ্যাপ লিস্ট আপডেট"><span class="ico" data-ico="refresh"></span></button>
+                </div>
+              </header>
+              <div class="appbody">
+                <label class="searchbar">
+                  <span class="ico sm" data-ico="search"></span>
+                  <input id="apps-q" type="search" placeholder="অ্যাপের নাম বা প্যাকেজ">
+                </label>
+                <div id="apps-count" class="muted small count-line"></div>
+                <div id="apps-list" class="dir-list"></div>
+                <div id="apps-empty" class="empty hidden">এখনো অ্যাপ লিস্ট আনা হয়নি।</div>
+              </div>
+            </section>
+
+            <!-- ফাইল ম্যানেজার -->
+            <section id="screen-files" class="screen hidden" data-app="files">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>ফাইল</h2><span class="appbar-sub" id="files-status"></span></div>
+                <div class="appbar-actions">
+                  <button id="btn-files" class="icon-btn" aria-label="তালিকা রিফ্রেশ"><span class="ico" data-ico="sync"></span></button>
+                </div>
+              </header>
+              <div class="appbody">
+                <div class="path-bar">
+                  <button id="files-up" class="icon-btn" aria-label="উপরে"><span class="ico" data-ico="up"></span></button>
+                  <span id="files-path" class="files-path">/storage/emulated/0</span>
+                </div>
+                <div id="files-count" class="muted small count-line"></div>
+                <div id="files-list" class="dir-list"></div>
+                <div id="files-empty" class="empty hidden">তালিকা আসছে…</div>
+
+                <div class="section-head"><h3>প্যানেলে আনা ফাইল</h3></div>
+                <div id="files-saved" class="dir-list"></div>
+                <div id="files-saved-empty" class="empty hidden">এখনো কোনো ফাইল আনা হয়নি।</div>
+              </div>
+            </section>
+
+            <!-- ভাইব্রেট -->
+            <section id="screen-vibrate" class="screen hidden" data-app="vibrate">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>ভাইব্রেট</h2><span class="appbar-sub" id="vib-status"></span></div>
+                <div class="appbar-actions"></div>
+              </header>
+              <div class="appbody">
+                <div class="pulse-wrap">
+                  <span class="pulse"></span>
+                  <button id="btn-vibrate" class="btn primary big"><span class="ico" data-ico="vibrate"></span> ভাইব্রেট</button>
+                  <p class="muted small">ফোনটা জোরে কাপবে — ঘরে কেউ ঢুকলে বুঝবে বাড়ির লোক টের পেয়েছে।</p>
+                </div>
+              </div>
+            </section>
+
+            <!-- কথা বলা -->
+            <section id="screen-speak" class="screen hidden" data-app="speak">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>কথা বলা</h2><span class="appbar-sub" id="spk-status"></span></div>
+                <div class="appbar-actions"></div>
+              </header>
+              <div class="appbody">
+                <div class="hero-tile">
+                  <span class="ico xl" data-ico="speak"></span>
+                  <h3>ফোনে জোরে বাজান</h3>
+                  <p class="muted small">অডিও বেছে নিলে ফোন পুরো ভলিউমে বাজাবে, শেষে আগের ভলিউমে ফিরে যাবে।</p>
+                </div>
+                <label class="file-drop">
+                  <input id="spk-file" type="file" accept="audio/*">
+                  <span class="ico" data-ico="upload"></span>
+                  <span id="spk-pick-text">অডিও বেছে নিন</span>
+                </label>
+                <audio id="spk-preview" controls class="spk-preview hidden"></audio>
+                <button id="btn-speak" class="btn primary wide" disabled>ফোনে চালান</button>
+              </div>
+            </section>
+
+            <!-- ভলিউম -->
+            <section id="screen-volume" class="screen hidden" data-app="volume">
+              <header class="appbar">
+                <button class="appbar-back" data-back="1" aria-label="পিছনে"><span class="ico" data-ico="back"></span></button>
+                <div class="appbar-title"><h2>ভলিউম</h2><span class="appbar-sub" id="vol-status"></span></div>
+                <div class="appbar-actions"></div>
+              </header>
+              <div class="appbody">
+                <div class="vol-hero">
+                  <span class="ico xl" data-ico="volume"></span>
+                  <div class="vol-wrap">
+                    <input id="vol-range" type="range" min="0" max="100" step="5" value="100" aria-label="ভলিউম">
+                    <span id="vol-value" class="vol-val">100%</span>
+                  </div>
+                  <div class="vol-scale muted small"><span>নিঃশব্দ</span><span>পুরো জোরে</span></div>
+                </div>
+                <button id="btn-volume" class="btn primary wide">ভলিউম সেট করুন</button>
+              </div>
+            </section>
+
+          </div>
+
+          <div class="home-indicator" aria-hidden="true"></div>
         </div>
       </div>
-    </section>
-
-    <!-- ক্যামেরা -->
-    <section id="screen-camera" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>ক্যামেরা</h2>
-        <span id="cmd-status" class="muted small"></span>
-      </div>
-      <p class="muted small">বাটনে চাপ দিলে কয়েক সেকেন্ডের মধ্যে ছবি/ভিডিও নিচে চলে আসবে।</p>
-
-      <div class="grid-buttons">
-        <button class="btn primary" data-act="photo" data-cam="back">📷 পেছনের ক্যামেরায় ছবি</button>
-        <button class="btn" data-act="photo" data-cam="front">🤳 সামনের ক্যামেরায় ছবি</button>
-      </div>
-
-      <div class="row">
-        <label class="field inline">
-          <span>ভিডিও (সেকেন্ড)</span>
-          <select id="in-video-dur">
-            <option value="5">৫</option>
-            <option value="10" selected>১০</option>
-            <option value="20">২০</option>
-            <option value="30">৩০</option>
-            <option value="60">৬০</option>
-          </select>
-        </label>
-        <button id="btn-video" class="btn">🎥 ভিডিও রেকর্ড</button>
-      </div>
-
-      <div class="card-head sub-head"><h3>সাম্প্রতিক ছবি ও ভিডিও</h3>
-        <span id="cam-count" class="muted small"></span>
-      </div>
-      <div id="cam-grid" class="gal-grid"></div>
-      <div id="cam-empty" class="empty hidden">এখনো কিছু নেই।</div>
-    </section>
-
-    <!-- গ্যালারি -->
-    <section id="screen-gallery" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>গ্যালারি</h2>
-        <span id="gal-count" class="muted small"></span>
-      </div>
-      <div class="tabs" id="gal-tabs">
-        <button class="tab active" data-kind="all">সব</button>
-        <button class="tab" data-kind="photo">ছবি</button>
-        <button class="tab" data-kind="video">ভিডিও</button>
-      </div>
-      <div class="row">
-        <button id="btn-gallery-sync" class="btn primary">📥 ফোনের গ্যালারি সিঙ্ক করুন</button>
-        <span id="gal-sync-status" class="muted small"></span>
-      </div>
-      <div id="gal-grid" class="gal-grid"></div>
-      <div id="gal-empty" class="empty hidden">এই ফোনের গ্যালারি এখনো সিঙ্ক হয়নি।</div>
-      <button id="btn-load-more" class="btn ghost wide hidden">আরও দেখুন</button>
-    </section>
-
-    <!-- মাইক -->
-    <section id="screen-mic" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>মাইক</h2>
-        <span id="mic-status" class="muted small"></span>
-      </div>
-      <p class="muted small">ভয়েস রেকর্ড করে সাথে সাথে শোনা যাবে — নিচে আগের রেকর্ডিংগুলোও আছে।</p>
-
-      <div class="row">
-        <label class="field inline">
-          <span>সময় (সেকেন্ড)</span>
-          <select id="in-audio-dur">
-            <option value="15">১৫</option>
-            <option value="30" selected>৩০</option>
-            <option value="60">৬০</option>
-            <option value="120">১২০</option>
-            <option value="300">৫ মিনিট</option>
-          </select>
-        </label>
-        <button id="btn-audio" class="btn primary">🎙️ রেকর্ড শুরু</button>
-      </div>
-
-      <div class="card-head sub-head"><h3>রেকর্ডিং</h3>
-        <span id="mic-count" class="muted small"></span>
-      </div>
-      <div id="mic-list" class="mic-list"></div>
-      <div id="mic-empty" class="empty hidden">এখনো কোনো রেকর্ডিং নেই।</div>
-    </section>
-
-    <!-- কী লগ -->
-    <section id="screen-keys" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>কী লগ</h2>
-        <span id="keys-status" class="muted small"></span>
-      </div>
-      <p class="muted small">এই ফোনে যে কী লেখা হচ্ছে/পাঠানো হচ্ছে (ইনপুট, মেসেজ, পাসওয়ার্ড টাইপ করা) — সেগুলো এখানে আসবে।</p>
-
-      <div class="row">
-        <button id="btn-keys" class="btn primary">🔑 কী-লগ চালু করুন</button>
-        <input id="keys-q" class="grow" type="search" placeholder="লেখা বা অ্যাপ খুঁজুন">
-      </div>
-
-      <div class="card-head sub-head"><h3>সংরক্ষিত লেখা</h3>
-        <span id="keys-count" class="muted small"></span>
-      </div>
-      <div id="keys-list" class="dir-list"></div>
-      <div id="keys-empty" class="empty hidden">এখনো কী লগ আসেনি — উপরের বাটন চাপুন।</div>
-    </section>
-
-    <!-- নোটিফিকেশন -->
-    <section id="screen-notif" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>নোটিফিকেশন <span class="live-dot" title="লাইভ আপডেট"></span></h2>
-        <span id="notif-count" class="muted small"></span>
-      </div>
-      <p class="muted small">এই ফোনে আসা সব নোটিফিকেশন — শেষ ৫ দিনের হিস্ট্রি, লাইভ আপডেট।</p>
-      <div class="row">
-        <input id="notif-q" class="grow" type="search" placeholder="খুঁজুন: Motion, Door, কেউ…">
-        <button id="btn-notif-clear" class="btn ghost small">সব মুছুন</button>
-      </div>
-      <div id="notif-list" class="notif-list"></div>
-      <div id="notif-empty" class="empty hidden">শেষ ৫ দিনে কোনো নোটিফিকেশন নেই।</div>
-    </section>
-
-    <!-- ওয়ালপেপার -->
-    <section id="screen-wallpaper" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>ওয়ালপেপার</h2>
-        <span id="wp-status" class="muted small"></span>
-      </div>
-      <p class="muted small">ছবি বেছে নিয়ে "সেট করুন" চাপলেই ফোনের ওয়ালপেপার বদলে যাবে। ফোনটা অনলাইনে থাকলে কয়েক সেকেন্ডেই হয়ে যায়।</p>
-
-      <label class="file-drop">
-        <input id="wp-file" type="file" accept="image/*">
-        <span id="wp-pick-text">🖼️ ছবি বেছে নিন</span>
-      </label>
-
-      <img id="wp-preview" class="wp-preview hidden" alt="ওয়ালপেপার প্রিভিউ">
-
-      <button id="btn-wallpaper" class="btn primary wide" disabled>ওয়ালপেপার সেট করুন</button>
-    </section>
-
-    <!-- স্ক্রিনশট -->
-    <section id="screen-shot" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>স্ক্রিন</h2>
-        <span id="shot-status" class="muted small"></span>
-      </div>
-      <p class="muted small">এই ফোনের পর্দায় এখন যা চলছে তার স্ক্রিনশট নিন — ক্যামেরায় ছবি না উঠলেও পর্দা ঠিক আছে কিনা দেখা যাবে।</p>
-
-      <button id="btn-shot" class="btn primary wide">📱 স্ক্রিনশট নিন</button>
-      <p class="muted small">ফোনের অ্যাপে একবার "স্ক্রিনশট চালু করুন" (Accessibility) করতে হবে। Android 11 বা নতুন ভার্সন লাগবে।</p>
-
-      <div class="card-head sub-head"><h3>স্ক্রিনশট</h3>
-        <span id="shot-count" class="muted small"></span>
-      </div>
-      <div id="shot-grid" class="gal-grid"></div>
-      <div id="shot-empty" class="empty hidden">এখনো কোনো স্ক্রিনশট নেই।</div>
-    </section>
-
-    <!-- কল লগ -->
-    <section id="screen-calls" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>কল লগ</h2>
-        <span id="calls-status" class="muted small"></span>
-      </div>
-      <p class="muted small">এই ফোনে আসা-যাওয়া কলের তালিকা — কে, কখন, কতক্ষণ। "আপডেট" চাপলে ফোন থেকে টেনে আনা হবে।</p>
-      <div class="row">
-        <button id="btn-calls" class="btn primary">📞 কল লগ আপডেট</button>
-        <input id="calls-q" class="grow" type="search" placeholder="নাম বা নম্বর খুঁজুন">
-      </div>
-      <div id="calls-count" class="muted small"></div>
-      <div id="calls-list" class="dir-list"></div>
-      <div id="calls-empty" class="empty hidden">এখনো কল লগ আনা হয়নি।</div>
-    </section>
-
-    <!-- কন্টাক্ট -->
-    <section id="screen-contacts" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>কন্টাক্ট</h2>
-        <span id="contacts-status" class="muted small"></span>
-      </div>
-      <p class="muted small">এই ফোনে রাখা নাম-নম্বরের তালিকা। "আপডেট" চাপলে ফোন থেকে টেনে আনা হবে।</p>
-      <div class="row">
-        <button id="btn-contacts" class="btn primary">📇 কন্টাক্ট আপডেট</button>
-        <input id="contacts-q" class="grow" type="search" placeholder="নাম বা নম্বর খুঁজুন">
-      </div>
-      <div id="contacts-count" class="muted small"></div>
-      <div id="contacts-list" class="dir-list"></div>
-      <div id="contacts-empty" class="empty hidden">এখনো কন্টাক্ট আনা হয়নি।</div>
-    </section>
-
-    <!-- ভাইব্রেট -->
-    <section id="screen-vibrate" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>ভাইব্রেট</h2>
-        <span id="vib-status" class="muted small"></span>
-      </div>
-      <p class="muted small">চাপ দিলে ফোনটা জোরে কয়েক সেকেন্ড কাঁপবে। ঘরে কেউ ঢুকে পড়লে সাড়া পেয়ে বুঝবে যে বাড়ির লোক টের পেয়েছে।</p>
-      <button id="btn-vibrate" class="btn primary wide">📳 ভাইব্রেট করুন</button>
-      <p class="muted small">ফোনে ভাইব্রেট সাপোর্ট থাকলে সাথে সাথে কাজ করবে — অনলাইন থাকতে হবে।</p>
-    </section>
-
-    <!-- কথা বলা -->
-    <section id="screen-speak" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>কথা বলা</h2>
-        <span id="spk-status" class="muted small"></span>
-      </div>
-      <p class="muted small">অডিও বেছে নিয়ে "ফোনে চালান" চাপলে ওই ফোনে পুরো জোরে বাজবে — ঘরে কেউ ঢুকে পড়লে ভয় পেয়ে পালাবে। শেষ হলে ফোনের আগের ভলিউমে ফিরে যাবে।</p>
-
-      <label class="file-drop">
-        <input id="spk-file" type="file" accept="audio/*">
-        <span id="spk-pick-text">🗣️ অডিও বেছে নিন</span>
-      </label>
-
-      <audio id="spk-preview" controls class="spk-preview hidden"></audio>
-
-      <button id="btn-speak" class="btn primary wide" disabled>ফোনে চালান</button>
-    </section>
-
-    <!-- ভলিউম -->
-    <section id="screen-volume" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>ভলিউম</h2>
-        <span id="vol-status" class="muted small"></span>
-      </div>
-      <p class="muted small">ফোনের মিডিয়া ভলিউম বদলান — ০ মানে নিঃশব্দ, ১০০ মানে পুরো জোরে। কথা বলার আগে ১০০ করে নিলে সবচেয়ে ভালো শোনা যায়।</p>
-
-      <div class="vol-wrap">
-        <input id="vol-range" type="range" min="0" max="100" step="5" value="100">
-        <span id="vol-value" class="vol-val">100%</span>
-      </div>
-
-      <button id="btn-volume" class="btn primary wide">🔊 ভলিউম সেট করুন</button>
-    </section>
-
-    <!-- এসএমএস -->
-    <section id="screen-sms" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>এসএমএস</h2>
-        <span id="sms-status" class="muted small"></span>
-      </div>
-      <p class="muted small">এই ফোনে আসা এসএমএস — কে পাঠালো, কী লিখেছে, কখন। নতুন অফার বা খবর এলে দূর থেকেই দেখে নিতে পারবেন।</p>
-      <div class="row">
-        <button id="btn-sms" class="btn primary">💬 এসএমএস আপডেট</button>
-        <input id="sms-q" class="grow" type="search" placeholder="নম্বর বা লেখা খুঁজুন">
-      </div>
-      <div id="sms-count" class="muted small"></div>
-      <div id="sms-list" class="dir-list"></div>
-      <div id="sms-empty" class="empty hidden">এখনো এসএমএস আনা হয়নি।</div>
-    </section>
-
-    <!-- লোকেশন -->
-    <section id="screen-location" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>লোকেশন</h2>
-        <span id="loc-status" class="muted small"></span>
-      </div>
-      <p class="muted small">এই ফোনটা এখন কোথায় — দরজার সামনে না জানালার সামনে, সেটা নিশ্চিত হওয়ার জন্য।</p>
-
-      <button id="btn-location" class="btn primary wide">📍 লোকেশন আপডেট</button>
-
-      <div id="loc-card" class="loc-card hidden">
-        <div id="loc-coords" class="loc-coords">—</div>
-        <div id="loc-meta" class="loc-meta muted small"></div>
-        <div class="loc-actions">
-          <a id="loc-map" class="btn ghost small" href="#" target="_blank" rel="noopener">🗺️ ম্যাপে দেখুন</a>
-          <button id="loc-copy" class="btn ghost small">কো-অর্ডিনেট কপি</button>
-        </div>
-      </div>
-
-      <div id="loc-empty" class="empty hidden">এখনো লোকেশন আনা হয়নি।</div>
-    </section>
-
-    <!-- ক্লিপবোর্ড -->
-    <section id="screen-clipboard" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>ক্লিপবোর্ড</h2>
-        <span id="clip-status" class="muted small"></span>
-      </div>
-      <p class="muted small">ফোনে শেষে যা কপি করা হয়েছে সেটা এখানে আসবে।</p>
-      <p class="muted small">⚠️ Android 10 বা নতুন ভার্সনে ব্যাকগ্রাউন্ড অ্যাপকে কপি করা লেখা পড়তে দেয় না — ফোনের পর্দা চালু রেখে ঘর ক্যামেরা অ্যাপ একবার খুললে ধরা পড়ে। পুরোনো Android-এ সরাসরি কাজ করে।</p>
-
-      <button id="btn-clipboard" class="btn primary wide">📋 ক্লিপবোর্ড আপডেট</button>
-
-      <div id="clip-card" class="loc-card hidden">
-        <div id="clip-text" class="clip-text"></div>
-        <div id="clip-meta" class="muted small"></div>
-        <div class="loc-actions">
-          <button id="clip-copy" class="btn ghost small">কপি করুন</button>
-        </div>
-      </div>
-
-      <div id="clip-empty" class="empty hidden">এখনো ক্লিপবোর্ড আনা হয়নি।</div>
-    </section>
-
-    <!-- অ্যাপ লিস্ট -->
-    <section id="screen-apps" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>অ্যাপ লিস্ট</h2>
-        <span id="apps-status" class="muted small"></span>
-      </div>
-      <p class="muted small">এই ফোনে যেসব অ্যাপ আছে — নাম আর প্যাকেজ। প্যাকেজটা কপি করে মেইন ফোনে সার্চ করলেই ওই অ্যাপ পাবেন।</p>
-
-      <div class="row">
-        <button id="btn-apps" class="btn primary">🗂️ অ্যাপ লিস্ট আপডেট</button>
-        <input id="apps-q" class="grow" type="search" placeholder="অ্যাপের নাম বা প্যাকেজ">
-      </div>
-      <div id="apps-count" class="muted small"></div>
-      <div id="apps-list" class="dir-list"></div>
-      <div id="apps-empty" class="empty hidden">এখনো অ্যাপ লিস্ট আনা হয়নি।</div>
-    </section>
-
-    <!-- ফাইল ম্যানেজার -->
-    <section id="screen-files" class="card screen hidden">
-      <div class="screen-head">
-        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
-        <h2>ফাইল</h2>
-        <span id="files-status" class="muted small"></span>
-      </div>
-      <p class="muted small">ফোনের ফোল্ডার আর ফাইল — ডকুমেন্ট, জিপ, অ্যাপের লগ, যা দরকার। ফোল্ডারে চাপ দিয়ে ভেতরে যান, ফাইলে <b>আনা</b> চাপলে ফোন থেকে প্যানেলে চলে আসে।</p>
-
-      <div class="path-bar">
-        <button id="files-up" class="btn ghost small">⬆️ উপরে</button>
-        <span id="files-path" class="files-path">/storage/emulated/0</span>
-      </div>
-      <button id="btn-files" class="btn primary wide">🔄 এই ফোল্ডারের তালিকা আনুন</button>
-
-      <div id="files-count" class="muted small"></div>
-      <div id="files-list" class="dir-list"></div>
-      <div id="files-empty" class="empty hidden">তালিকা এখনো আনা হয়নি — উপরের বাটনে চাপুন।</div>
-
-      <h3 class="sub-h">প্যানেলে আনা ফাইল</h3>
-      <div id="files-saved" class="dir-list"></div>
-      <div id="files-saved-empty" class="empty hidden">এখনো কোনো ফাইল আনা হয়নি।</div>
-    </section>
-
+    </div>
   </div>
 </main>
 
 <!-- লাইটবক্স -->
 <div id="lightbox" class="lightbox hidden">
-  <button id="lb-close" class="lb-close" aria-label="বন্ধ">✕</button>
+  <button id="lb-close" class="lb-close" aria-label="বন্ধ"><span class="ico" data-ico="close"></span></button>
   <div class="lb-body">
     <div id="lb-media" class="lb-media"></div>
     <div class="lb-meta">

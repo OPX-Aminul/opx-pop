@@ -88,6 +88,68 @@
   const esc = (s) =>
     String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  /* ─────────────────────────── আইকন সেট ───────────────────────────
+     ২০২৬-এর অ্যাপ আইকনের মতো: squircle-এর ভেতরে সরল, গোলাকার স্ট্রোক গ্লিফ। */
+
+  const ICONS = {
+    camera:
+      '<path d="M4 8.8A2.8 2.8 0 0 1 6.8 6h1.1l.9-1.5A1.2 1.2 0 0 1 9.8 4h4.4c.4 0 .8.2 1 .5L16.1 6h1.1A2.8 2.8 0 0 1 20 8.8v6.4A2.8 2.8 0 0 1 17.2 18H6.8A2.8 2.8 0 0 1 4 15.2z"/><circle cx="12" cy="12" r="3.2"/>',
+    gallery:
+      '<rect x="3.5" y="6" width="13.5" height="12" rx="3"/><path d="M7.5 3.5h9.5a3.5 3.5 0 0 1 3.5 3.5V16"/><circle cx="8" cy="10" r="1.4"/><path d="M4.8 16.2l3.5-3.4 2.2 2 2.2-2.4 3.5 3.8"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0"/><path d="M12 17.5V21"/><path d="M8.5 21h7"/>',
+    bell:
+      '<path d="M6.2 16.2V11a5.8 5.8 0 1 1 11.6 0v5.2l1.4 1.9H4.8z"/><path d="M10 20.2a2.1 2.1 0 0 0 4 0"/>',
+    key: '<circle cx="8" cy="12" r="3.6"/><path d="M11.6 12H21"/><path d="M18 12v3.2"/><path d="M15 12v2.4"/>',
+    image:
+      '<rect x="3.5" y="4.5" width="17" height="15" rx="3.2"/><circle cx="9" cy="10" r="1.7"/><path d="M5 17.2l4.2-4.2 3 3 3.1-3.1L20 17.6"/>',
+    shot:
+      '<rect x="6" y="2.5" width="12" height="19" rx="3.2"/><path d="M10 5.2h4"/><path d="M9.5 11.5h5"/><path d="M9.5 15h3"/>',
+    phone:
+      '<path d="M6.2 3.6l2.9 2.9-2 2.5a12.5 12.5 0 0 0 5.9 5.9l2.5-2 2.9 2.9-1.9 2.9a2.2 2.2 0 0 1-2.3 1C9.2 18.6 5.4 14.8 4.3 8.8a2.2 2.2 0 0 1 1-2.3z"/>',
+    contacts:
+      '<circle cx="12" cy="8.4" r="3.6"/><path d="M4.8 20c0-3.7 3.2-6.2 7.2-6.2s7.2 2.5 7.2 6.2"/>',
+    sms: '<path d="M4 6.4A3.4 3.4 0 0 1 7.4 3h9.2A3.4 3.4 0 0 1 20 6.4v6.6a3.4 3.4 0 0 1-3.4 3.4H9.6L4 21z"/>',
+    pin: '<path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z"/><circle cx="12" cy="10" r="2.6"/>',
+    clipboard:
+      '<rect x="5" y="4.4" width="14" height="16.1" rx="2.8"/><path d="M9.2 4.4V3.2h5.6v1.2"/><path d="M8.6 10h6.8"/><path d="M8.6 14h4.8"/>',
+    apps:
+      '<rect x="4" y="4" width="6.4" height="6.4" rx="2"/><rect x="13.6" y="4" width="6.4" height="6.4" rx="2"/><rect x="4" y="13.6" width="6.4" height="6.4" rx="2"/><rect x="13.6" y="13.6" width="6.4" height="6.4" rx="2"/>',
+    folder:
+      '<path d="M3.6 7.6A2.6 2.6 0 0 1 6.2 5h3.1l1.8 2.1h6.7a2.6 2.6 0 0 1 2.6 2.6v6.7a2.6 2.6 0 0 1-2.6 2.6H6.2a2.6 2.6 0 0 1-2.6-2.6z"/>',
+    speak:
+      '<path d="M4 9.8v4.4h3.1l4 3.6V6.2l-4 3.6z"/><path d="M15.2 9.1a4.2 4.2 0 0 1 0 5.8"/><path d="M18 6.6a8 8 0 0 1 0 10.8"/>',
+    vibrate:
+      '<rect x="8.4" y="4" width="7.2" height="16" rx="2.6"/><path d="M4.6 9v6"/><path d="M19.4 9v6"/><path d="M11.4 7.6h1.2"/>',
+    volume:
+      '<path d="M4 9.8v4.4h3.1l4 3.6V6.2l-4 3.6z"/><path d="M15 9.8a3.6 3.6 0 0 1 0 4.4"/><path d="M17.8 7.6a7 7 0 0 1 0 8.8"/>',
+    sync: '<path d="M20.4 12a8.4 8.4 0 1 1-2.5-6"/><path d="M20.4 4.4V10h-5.2"/>',
+    refresh: '<path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.4V9h-4.6"/>',
+    back: '<path d="M15 5.5 8.5 12 15 18.5"/>',
+    search: '<circle cx="11" cy="11" r="6.4"/><path d="m15.8 15.8 4.6 4.6"/>',
+    trash:
+      '<path d="M4.6 7h14.8"/><path d="M9.6 7V5.3A1.8 1.8 0 0 1 11.4 3.5h1.2a1.8 1.8 0 0 1 1.8 1.8V7"/><path d="M6.6 7l.8 12.1a2 2 0 0 0 2 1.9h5.2a2 2 0 0 0 2-1.9L17.4 7"/><path d="M10.6 11v6"/><path d="M13.4 11v6"/>',
+    upload:
+      '<path d="M12 16V4.4"/><path d="m7.6 8.8 4.4-4.4 4.4 4.4"/><path d="M4.6 15v3A2.6 2.6 0 0 0 7.2 20.5h9.6a2.6 2.6 0 0 0 2.6-2.6v-3"/>',
+    up: '<path d="M12 19.4V5"/><path d="m6 11 6-6 6 6"/>',
+    map: '<path d="M9 4.4 3.6 6.7v13L9 17.4l6 2.3 5.4-2.3v-13L15 6.7z"/><path d="M9 4.4v13"/><path d="M15 6.7v13"/>',
+    copy:
+      '<rect x="8.6" y="8.6" width="10.9" height="10.9" rx="2.6"/><path d="M5.6 15.4A2.1 2.1 0 0 1 4 13.5V6.1a2.1 2.1 0 0 1 2.1-2.1h7.4a2.1 2.1 0 0 1 2 1.6"/>',
+    close: '<path d="m6.2 6.2 11.6 11.6"/><path d="M17.8 6.2 6.2 17.8"/>',
+    cloud:
+      '<path d="M7.6 18.4a4.1 4.1 0 0 1-.7-8.1 5.7 5.7 0 0 1 10.9 1.2 3.5 3.5 0 0 1-.5 6.9z"/>',
+    flip:
+      '<path d="M4.4 8.6A4.2 4.2 0 0 1 8.6 4.4h4.8"/><path d="m11 2 2.6 2.4L11 6.8"/><path d="M19.6 15.4a4.2 4.2 0 0 1-4.2 4.2h-4.8"/><path d="m13 22-2.6-2.4L13 17.2"/><circle cx="12" cy="12" r="2.3"/>',
+  };
+
+  function paintIcons() {
+    document.querySelectorAll('[data-ico]').forEach((el) => {
+      const paths = ICONS[el.dataset.ico];
+      if (paths && !el.firstElementChild) {
+        el.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+      }
+    });
+  }
+
   /* ─────────────────────────────── api ─────────────────────────────── */
 
   async function api(path, opts = {}) {
@@ -177,33 +239,42 @@
     list.innerHTML = state.devices
       .map((d) => {
         const info = d.info || {};
+        const counts = d.counts || {};
         const android = d.android ? `Android ${esc(d.android)}` : 'Android —';
-        const rooted = d.rooted ? 'Yes' : 'No';
-        const batt = typeof info.battery === 'number' && info.battery >= 0 ? `Battery: ${info.battery}%` : 'Battery: —';
-        return `<div class="device-card" data-id="${esc(d.id)}">
-          <div class="dc-row">
-            <span class="dc-name">${esc(d.label || 'আমার ফোন')}</span>
-            <span class="dc-val">${android}</span>
+        const batt = typeof info.battery === 'number' && info.battery >= 0 ? info.battery : null;
+        const net =
+          info.network === 'wifi'
+            ? 'ওয়াইফাই'
+            : info.network === 'mobile'
+              ? 'মোবাইল ডাটা'
+              : info.network === 'none'
+                ? 'নেট নেই'
+                : '';
+        return `<article class="device-card${d.online ? ' on' : ''}" data-id="${esc(d.id)}">
+          <div class="dc-visual"><div class="dc-screen"></div></div>
+          <div class="dc-info">
+            <div class="dc-top">
+              <span class="dc-name">${esc(d.label || 'আমার ফোন')}</span>
+              <span class="dc-status"><i class="dot${d.online ? ' on' : ''}"></i>${d.online ? 'অনলাইন' : 'অফলাইন'}</span>
+            </div>
+            <div class="dc-meta">${esc(d.model || 'নামহীন ফোন')} · ${android}</div>
+            <div class="dc-stats">
+              ${batt !== null ? `<span class="chiplet">🔋 <b>${batt}%</b></span>` : ''}
+              ${net ? `<span class="chiplet">📶 ${esc(net)}</span>` : ''}
+              <span class="chiplet">📷 ${esc(String(counts.photo || 0))}</span>
+              <span class="chiplet">🎬 ${esc(String(counts.video || 0))}</span>
+            </div>
+            <div class="dc-badges">
+              <span class="dc-guard${d.admin ? ' on' : ''}">${d.admin ? '🔒 চুরি-সুরক্ষা চালু' : '🔓 চুরি-সুরক্ষা নেই'}</span>
+              ${
+                d.lastEvent === 'admin_off' && d.lastEventAt
+                  ? `<span class="dc-alert">⚠️ ${esc(fmtAgo(d.lastEventAt))} কেউ অ্যাডমিন বন্ধ করেছে</span>`
+                  : ''
+              }
+            </div>
           </div>
-          <div class="dc-row">
-            <span class="dc-val">Rooted: ${rooted}</span>
-            <span class="dc-val">${esc(batt)}</span>
-          </div>
-          <div class="dc-state">
-            <span class="dc-dot${d.online ? ' on' : ''}"></span>
-            <span>${d.online ? 'অনলাইন' : 'অফলাইন'} · ${esc(fmtAgo(d.lastSeen))}</span>
-            <span class="dc-model">${esc(d.model || '')}</span>
-          </div>
-          <div class="dc-guard${d.admin ? ' on' : ''}">${
-            d.admin ? '🔒 চুরি-সুরক্ষা চালু — অ্যাপ ডিলিট বন্ধ' : '🔓 চুরি-সুরক্ষা নেই'
-          }</div>
-          ${
-            d.lastEvent === 'admin_off' && d.lastEventAt
-              ? `<div class="dc-alert">⚠️ কেউ অ্যাডমিন বন্ধ করেছে · ${esc(fmtAgo(d.lastEventAt))}</div>`
-              : ''
-          }
-          <button class="dc-open" data-id="${esc(d.id)}">Open</button>
-        </div>`;
+          <button class="dc-open" data-id="${esc(d.id)}">খুলুন ›</button>
+        </article>`;
       })
       .join('');
   }
@@ -231,7 +302,8 @@
     state.keysCapturing = false;
     paintKeysBtn();
     state.kind = 'all';
-    document.querySelectorAll('#gal-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.kind === 'all'));
+    document.querySelectorAll('#gal-tabs .seg').forEach((t) => t.classList.toggle('active', t.dataset.kind === 'all'));
+    Object.keys(autoAt).forEach((k) => delete autoAt[k]);
     $('notif-q').value = '';
     $('cmd-status').textContent = '';
     $('mic-status').textContent = '';
@@ -263,6 +335,32 @@
     const chip = $('dev-chip');
     chip.textContent = d.online ? `অনলাইন · ${fmtAgo(d.lastSeen)}` : `অফলাইন · ${fmtAgo(d.lastSeen)}`;
     chip.classList.toggle('on', !!d.online);
+
+    // ফোনের স্টেটাসবার ও লঞ্চারের হেডার
+    $('sb-batt').textContent =
+      typeof info.battery === 'number' && info.battery >= 0 ? info.battery + '%' : '—';
+    $('launcher-hello').textContent = d.label || 'আমার ফোন';
+    tickClock();
+  }
+
+  /** স্টেটাসবারের ঘড়ি ও লঞ্চারের তারিখ। */
+  function tickClock() {
+    const now = new Date();
+    const hm = `${now.getHours()}:${String(now.getMinutes()).padStart(2, '0')}`;
+    const t = $('sb-time');
+    if (t) t.textContent = hm;
+    const d = $('launcher-date');
+    if (d) {
+      try {
+        d.textContent = now.toLocaleDateString('bn-BD', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'long',
+        });
+      } catch {
+        d.textContent = now.toDateString();
+      }
+    }
   }
 
   /** ফোনের ভেতরের লঞ্চার — অ্যাপ আইকনের গ্রিড। */
@@ -280,21 +378,46 @@
     showHome();
   }
 
+  const SYNC_STATUS = {
+    calls: 'calls-status',
+    contacts: 'contacts-status',
+    sms: 'sms-status',
+    location: 'loc-status',
+    clipboard: 'clip-status',
+    apps: 'apps-status',
+  };
+
   function switchScreen(name) {
     state.screen = name;
     $('device-launcher').classList.add('hidden');
-    document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('hidden', s.id !== 'screen-' + name));
+    const target = $('screen-' + name);
+    document.querySelectorAll('.screen').forEach((s) => s.classList.toggle('hidden', s !== target));
+
+    // প্রতিবার ঢুকলে নরম spring অ্যানিমেশন
+    if (target) {
+      target.style.animation = 'none';
+      void target.offsetWidth;
+      target.style.animation = '';
+    }
 
     if (name === 'camera') loadCamRecent();
-    if (name === 'gallery') loadGallery(true, true);
+    if (name === 'gallery') {
+      loadGallery(true, true).catch(() => {});
+      // ঢুকলেই ফোন নিজে নতুন ছবি/ভিডিও পাঠায় — সিঙ্কে চাপতে হয় না
+      autoSync('gallery', $('gal-sync-status'));
+    }
     if (name === 'mic') loadMic();
     if (name === 'notif') loadNotifications(true);
     if (name === 'keys') loadKeys(true);
     if (name === 'shot') loadShots();
-    if (['calls', 'contacts', 'sms', 'location', 'clipboard', 'apps'].includes(name)) {
-      loadDirectory();
+    if (SYNC_STATUS[name]) {
+      loadDirectory().catch(() => {});
+      autoSync(name, $(SYNC_STATUS[name]));
     }
-    if (name === 'files') loadFiles();
+    if (name === 'files') {
+      loadFiles(true).catch(() => {});
+      autoSync('files', $('files-status'), { dir: state.files.dir || '/storage/emulated/0' });
+    }
   }
 
   /* ───────────────────── কন্টাক্ট ও কল লগ ───────────────────── */
@@ -827,21 +950,45 @@
 
   /* ─────────────────────────────── কমান্ড ─────────────────────────────── */
 
-  async function sendCommand(type, camera, duration, statusEl, payload) {
-    if (!state.device) return;
+  /* অটো-সিঙ্ক: অ্যাপে ঢুকলেই ফোন থেকে টেনে আনা — একই অ্যাপে বারবার নয়। */
+  const AUTO_SYNC_GAP = 60000;
+  const autoAt = {};
+
+  function autoSync(kind, statusEl, payload, force) {
+    if (!state.device) return null;
+    if (state.device.online === false) {
+      if (statusEl) statusEl.textContent = 'ফোন অফলাইন — এখন সিঙ্ক হচ্ছে না';
+      return null;
+    }
+    const now = Date.now();
+    if (!force && now - (autoAt[kind] || 0) < AUTO_SYNC_GAP) return null;
+    autoAt[kind] = now;
+    return sendCommand(kind, 'back', kind === 'gallery' ? 1 : 0, statusEl, payload, { silent: true });
+  }
+
+  async function sendCommand(type, camera, duration, statusEl, payload, opts = {}) {
+    if (!state.device) return null;
+    const quiet = !!opts.silent;
     try {
       const body = { type, camera, duration, deviceId: state.device.id };
       if (payload) body.payload = payload;
       const cmd = await api('/api/commands', { method: 'POST', json: body });
-      statusEl.textContent = 'কমান্ড পাঠানো হয়েছে — ফোনের সাড়ার অপেক্ষা…';
-      toast('কমান্ড পাঠানো হয়েছে');
-      watchCommand(cmd.id, statusEl);
+      if (statusEl) {
+        statusEl.textContent = quiet ? 'সিঙ্ক হচ্ছে…' : 'কমান্ড পাঠানো হয়েছে — ফোনের সাড়ার অপেক্ষা…';
+      }
+      if (!quiet) toast('কমান্ড পাঠানো হয়েছে');
+      watchCommand(cmd.id, statusEl, opts);
+      return cmd;
     } catch (e) {
-      toast('পাঠানো যায়নি: ' + e.message);
+      if (statusEl) statusEl.textContent = 'পাঠানো যায়নি';
+      if (!quiet) toast('পাঠানো যায়নি: ' + e.message);
+      return null;
     }
   }
 
-  function watchCommand(id, statusEl) {
+  function watchCommand(id, statusEl, opts = {}) {
+    if (!statusEl) statusEl = document.createElement('span');
+    const quiet = !!opts.silent;
     clearInterval(state.watching);
     const started = Date.now();
     const deviceId = state.device.id;
@@ -867,8 +1014,8 @@
             $('btn-speak').disabled = false;
             toast('ফোনে অডিও শেষ হয়েছে');
           } else {
-            statusEl.textContent = 'সম্পন্ন ✅';
-            toast('ফাইল চলে এসেছে');
+            statusEl.textContent = quiet ? 'সিঙ্ক শেষ ✅' : 'সম্পন্ন ✅';
+            if (!quiet) toast('ফাইল চলে এসেছে');
             if (state.screen === 'camera') await loadCamRecent();
             if (state.screen === 'gallery') await loadGallery(true, true);
             if (state.screen === 'mic') await loadMic();
@@ -887,7 +1034,7 @@
           statusEl.textContent = 'ব্যর্থ: ' + (cmd.error || cmd.status);
           if (statusEl === $('wp-status')) $('btn-wallpaper').disabled = false;
           if (statusEl === $('spk-status')) $('btn-speak').disabled = false;
-          toast('কমান্ড ব্যর্থ: ' + (cmd.error || cmd.status));
+          if (!quiet) toast('কমান্ড ব্যর্থ: ' + (cmd.error || cmd.status));
         } else if (cmd.status === 'running') {
           statusEl.textContent = 'ফোন কাজ করছে…';
         }
@@ -902,11 +1049,58 @@
   function resetWallpaperForm() {
     state.wpFile = null;
     $('wp-file').value = '';
-    $('wp-pick-text').textContent = '🖼️ ছবি বেছে নিন';
+    $('wp-pick-text').textContent = 'নিজের ছবি বেছে নিন';
     $('wp-preview').classList.add('hidden');
     $('wp-preview').removeAttribute('src');
+    $('wp-placeholder').classList.remove('hidden');
+    document.querySelectorAll('#wp-presets .wp-preset').forEach((x) => x.classList.remove('active'));
     $('btn-wallpaper').disabled = true;
     $('wp-status').textContent = '';
+  }
+
+  /* ২০২৬-স্টাইল গ্রেডিয়েন্ট ওয়ালপেপার — ব্রাউজারেই বানানো, কোনো ইন্টারনেট লাগে না। */
+  const WP_PRESETS = [
+    ['#5b7cff', '#8f4dff', '#1b1030'],
+    ['#ff8a4c', '#ff3d77', '#2a0b1c'],
+    ['#25d0a6', '#2f7bff', '#041a24'],
+    ['#f7c948', '#ff6b3d', '#1d1206'],
+  ];
+
+  function gradientWallpaperFile(i) {
+    return new Promise((resolve, reject) => {
+      const [c1, c2, c3] = WP_PRESETS[i] || WP_PRESETS[0];
+      const w = 1080;
+      const h = 2400;
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const g = canvas.getContext('2d');
+      const base = g.createLinearGradient(0, 0, w * 0.4, h);
+      base.addColorStop(0, c3);
+      base.addColorStop(1, '#05040a');
+      g.fillStyle = base;
+      g.fillRect(0, 0, w, h);
+      const glow = (x, y, r, color, alpha) => {
+        const rg = g.createRadialGradient(x, y, 0, x, y, r);
+        rg.addColorStop(0, color);
+        rg.addColorStop(1, 'rgba(0,0,0,0)');
+        g.globalAlpha = alpha;
+        g.fillStyle = rg;
+        g.fillRect(0, 0, w, h);
+        g.globalAlpha = 1;
+      };
+      glow(w * 0.18, h * 0.12, w * 0.9, c1, 0.95);
+      glow(w * 0.98, h * 0.32, w * 0.85, c2, 0.8);
+      glow(w * 0.45, h * 0.96, w * 0.95, c2, 0.55);
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) return reject(new Error('ছবি তৈরি হয়নি'));
+          resolve(new File([blob], `wallpaper-${i + 1}.jpg`, { type: 'image/jpeg' }));
+        },
+        'image/jpeg',
+        0.92,
+      );
+    });
   }
 
   async function applyWallpaper() {
@@ -1062,7 +1256,7 @@
   function paintKeysBtn() {
     const b = $('btn-keys');
     if (!b) return;
-    b.textContent = state.keysCapturing ? '⏹ কী-লগ বন্ধ করুন' : '🔑 কী-লগ চালু করুন';
+    b.textContent = state.keysCapturing ? 'বন্ধ' : 'চালু';
     b.disabled = false;
   }
 
@@ -1125,16 +1319,15 @@
 
   function wire() {
     $('btn-back').addEventListener('click', goBack);
+    $('btn-home-refresh').addEventListener('click', () => {
+      toast('তালিকা রিফ্রেশ হচ্ছে…');
+      loadDevices(true).catch((e) => toast('রিফ্রেশ হয়নি: ' + e.message));
+    });
     document.querySelectorAll('[data-back]').forEach((b) => b.addEventListener('click', showLauncher));
 
     $('device-list').addEventListener('click', (e) => {
       const card = e.target.closest('.device-card');
       if (card) openDevice(card.dataset.id);
-    });
-
-    $('btn-more').addEventListener('click', () => {
-      $('more-list').classList.toggle('hidden');
-      $('btn-more').textContent = $('more-list').classList.contains('hidden') ? 'আরও ফিচার দেখুন' : 'লুকান';
     });
 
     document.querySelectorAll('.app-icon').forEach((b) =>
@@ -1161,9 +1354,7 @@
     $('apps-q').addEventListener('input', renderApps);
 
     $('btn-files').addEventListener('click', () =>
-      sendCommand('files', 'back', 0, $('files-status'), {
-        dir: state.files.dir || '/storage/emulated/0',
-      }),
+      autoSync('files', $('files-status'), { dir: state.files.dir || '/storage/emulated/0' }, true),
     );
     $('files-up').addEventListener('click', () => {
       if (!state.files.parent) return;
@@ -1237,7 +1428,7 @@
       setTimeout(() => {
         btn.disabled = false;
       }, 15000);
-      sendCommand('gallery', 'back', 1, $('gal-sync-status'));
+      autoSync('gallery', $('gal-sync-status'), null, true);
     });
     $('spk-file').addEventListener('change', () => {
       const file = ($('spk-file').files && $('spk-file').files[0]) || null;
@@ -1281,9 +1472,9 @@
     $('shot-grid').addEventListener('click', onGridClick);
 
     $('gal-tabs').addEventListener('click', (e) => {
-      const t = e.target.closest('.tab');
+      const t = e.target.closest('.seg');
       if (!t) return;
-      document.querySelectorAll('#gal-tabs .tab').forEach((x) => x.classList.toggle('active', x === t));
+      document.querySelectorAll('#gal-tabs .seg').forEach((x) => x.classList.toggle('active', x === t));
       state.kind = t.dataset.kind;
       state.nextBefore = null;
       state.newestTs = 0;
@@ -1302,17 +1493,40 @@
       if (file) {
         img.src = URL.createObjectURL(file);
         img.classList.remove('hidden');
+        $('wp-placeholder').classList.add('hidden');
         $('wp-pick-text').textContent = file.name;
         $('btn-wallpaper').disabled = false;
       } else {
         img.classList.add('hidden');
         img.removeAttribute('src');
-        $('wp-pick-text').textContent = '🖼️ ছবি বেছে নিন';
+        $('wp-placeholder').classList.remove('hidden');
+        $('wp-pick-text').textContent = 'নিজের ছবি বেছে নিন';
         $('btn-wallpaper').disabled = true;
       }
     });
 
     $('btn-wallpaper').addEventListener('click', () => applyWallpaper());
+
+    $('wp-presets').addEventListener('click', async (e) => {
+      const b = e.target.closest('[data-wp]');
+      if (!b) return;
+      const i = Number(b.dataset.wp);
+      try {
+        const file = await gradientWallpaperFile(i);
+        state.wpFile = file;
+        $('wp-pick-text').textContent = 'প্রিসেট ওয়ালপেপার ' + (i + 1);
+        const img = $('wp-preview');
+        img.src = URL.createObjectURL(file);
+        img.classList.remove('hidden');
+        $('wp-placeholder').classList.add('hidden');
+        $('btn-wallpaper').disabled = false;
+        document
+          .querySelectorAll('#wp-presets .wp-preset')
+          .forEach((x) => x.classList.toggle('active', x === b));
+      } catch (err) {
+        toast('ওয়ালপেপার বানানো যায়নি: ' + err.message);
+      }
+    });
 
     $('notif-q').addEventListener('input', () => {
       clearTimeout(notifSearchTimer);
@@ -1343,6 +1557,9 @@
 
   async function boot() {
     state.server = guessServer();
+    paintIcons();
+    tickClock();
+    setInterval(tickClock, 20000);
     $('view-home').classList.remove('hidden');
     wire();
     try {
