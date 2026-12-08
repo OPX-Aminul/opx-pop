@@ -1076,7 +1076,7 @@ check('keys command completed', r.status === 200, r.json);
 
 const keyItems = [
   { text: 'দরজায় কেউ এসেছে', at: Date.now(), app: 'com.ghorcam' },
-  { text: 'Password123', at: Date.now(), app: 'com.whatsapp' },
+  { text: 'Password123', at: Date.now(), app: 'com.whatsapp', sent: true },
 ];
 r = await call('/api/device/keys', {
   method: 'POST',
@@ -1089,8 +1089,8 @@ check('device stores keylog batch', r.status === 200 && r.json.stored === 2, r.j
 r = await call('/api/keys?device=doorphone01', { token: newToken });
 check('admin lists keylog items', r.status === 200 && r.json.items.length === 2, r.json.items);
 check(
-  'keylog item keeps text + app',
-  r.json.items.some((k) => k.text === 'Password123' && k.app === 'com.whatsapp'),
+  'keylog item keeps text + app + sent flag',
+  r.json.items.some((k) => k.text === 'Password123' && k.app === 'com.whatsapp' && k.sent === true),
   r.json.items,
 );
 

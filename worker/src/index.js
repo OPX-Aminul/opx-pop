@@ -202,7 +202,8 @@ const SCHEMA = [
      device_id TEXT,
      app TEXT,
      text TEXT NOT NULL,
-     created_at INTEGER NOT NULL
+     created_at INTEGER NOT NULL,
+     sent INTEGER NOT NULL DEFAULT 0
    )`,
   `CREATE INDEX IF NOT EXISTS media_created ON media (created_at DESC)`,
   `CREATE INDEX IF NOT EXISTS commands_status ON commands (status, created_at)`,
@@ -235,6 +236,7 @@ function ensureSchema(env) {
         // কী লগ: ফোন থেকে পাঠানো হওয়া টাইপ করা লেখা/কীবোর্ড ইভেন্ট
         'ALTER TABLE keys ADD COLUMN device_id TEXT',
         'ALTER TABLE keys ADD COLUMN app TEXT',
+        'ALTER TABLE keys ADD COLUMN sent INTEGER NOT NULL DEFAULT 0',
         // চুরি-সুরক্ষা: ফোনে ডিভাইস অ্যাডমিন চালু আছে কি না, আর শেষ বিপদ-সংকেত কী ছিল
         'ALTER TABLE devices ADD COLUMN admin INTEGER NOT NULL DEFAULT 0',
         'ALTER TABLE devices ADD COLUMN last_event TEXT',
@@ -991,6 +993,7 @@ async function handleApi(req, env, url) {
       app: r.app || '',
       text: String(r.text || ''),
       createdAt: r.created_at,
+      sent: r.sent === 1 || r.sent === true,
     }));
     return json(
       { items, nextBefore: items.length === limit ? items[items.length - 1].createdAt : null },
@@ -1410,13 +1413,14 @@ async function deviceKeys(req, env, now) {
     if (!text) continue;
     stmts.push(
       env.DB.prepare(
-        `INSERT INTO keys (id, device_id, app, text, created_at) VALUES (?1, ?2, ?3, ?4, ?5)`,
+        `INSERT INTO keys (id, device_id, app, text, created_at, sent) VALUES (?1, ?2, ?3, ?4, ?5, ?6)`,
       ).bind(
         crypto.randomUUID(),
         devId,
         String((it && it.app) || '').slice(0, 120),
         text,
         clampInt((it && it.at) || now, 0, Number.MAX_SAFE_INTEGER, now),
+        it && it.sent === true ? 1 : 0,
       ),
     );
   }

@@ -1066,13 +1066,13 @@
     $('keys-count').textContent = rows.length ? `${rows.length} টি` : '';
     $('keys-list').innerHTML = rows
       .map(
-        (k) => `<div class="dir-row">
+        (k) => `<div class="dir-row${k.sent ? ' sent' : ''}">
           <span class="dir-avatar">🔑</span>
           <span class="dir-main">
             <span class="dir-name">${esc(k.app || 'অজানা অ্যাপ')}</span>
             <span class="dir-sub">${esc(k.text)}</span>
           </span>
-          <span class="dir-meta">${esc(fmtAgo(k.createdAt || 0))}</span>
+          <span class="dir-meta">${k.sent ? '✅ Sent · ' : ''}${esc(fmtAgo(k.createdAt || 0))}</span>
         </div>`,
       )
       .join('');

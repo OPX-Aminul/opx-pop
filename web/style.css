@@ -537,6 +537,7 @@ body { background: #070c13; }
 .dir-dot.outgoing { background: #3ba9e0; }
 .dir-dot.missed { background: #ef4444; }
 .dir-dot.rejected { background: #b45309; }
+.dir-row.sent { border-color: rgba(34, 197, 94, 0.55); background: rgba(34, 197, 94, 0.09); }
 .dir-avatar {
   width: 32px; height: 32px; border-radius: 50%;
   display: grid; place-items: center;
