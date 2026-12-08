@@ -1,0 +1,357 @@
+#!/usr/bin/env bash
+# ghorcam — ঘর ক্যামেরা টার্মিনাল কন্ট্রোল
+#
+#   ghorcam            → মেনু (সার্ভার / অ্যাপ বিল্ড)
+#   ghorcam server     → সোজা প্যানেল চালু
+#   ghorcam build      → সোজা APK বিল্ড
+#   ghorcam config     → সেভ করা টোকেন/URL দেখা ও মুছে ফেলা
+#
+# রিপো কোথায়: GHORCAM_HOME (ডিফল্ট ~/ghorcam)
+
+set -u
+
+REPO="${GHORCAM_HOME:-$HOME/ghorcam}"
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/ghorcam"
+CONF="$CONF_DIR/config.env"
+PORT="${GHORCAM_PORT:-8080}"
+
+c_b=$'\033[1m'; c_d=$'\033[2m'; c_g=$'\033[32m'; c_r=$'\033[31m'; c_y=$'\033[33m'; c_o=$'\033[0m'
+say()  { printf '%s\n' "$*"; }
+ok()   { printf '%s✔%s %s\n' "$c_g" "$c_o" "$*"; }
+warn() { printf '%s!%s %s\n' "$c_y" "$c_o" "$*"; }
+die()  { printf '%s✘%s %s\n' "$c_r" "$c_o" "$*"; exit 1; }
+head_() { printf '\n%s%s%s\n' "$c_b" "$*" "$c_o"; }
+hr()   { printf '%s\n' "────────────────────────────────────────────"; }
+
+# ── প্লাটফর্ম ─────────────────────────────────────────────────────────────
+PLATFORM=unknown
+if [ -n "${TERMUX_VERSION:-}" ] || [ -d /data/data/com.termux/files/usr ]; then
+  PLATFORM=termux
+elif [ -f /etc/debian_version ]; then
+  PLATFORM=debian
+elif [ -f /etc/arch-release ]; then
+  PLATFORM=arch
+fi
+
+need_cmd() { command -v "$1" >/dev/null 2>&1; }
+
+# ── সেভ করা কনফিগ ───────────────────────────────────────────────────────────
+CFG_TOKEN=""; CFG_ACCOUNT=""; CFG_WORKER=""
+
+load_conf() {
+  if [ -f "$CONF" ]; then
+    # shellcheck disable=SC1090
+    . "$CONF" 2>/dev/null || true
+    CFG_TOKEN="${CF_API_TOKEN:-}"
+    CFG_ACCOUNT="${CF_ACCOUNT_ID:-}"
+    CFG_WORKER="${WORKER_URL:-}"
+  fi
+}
+
+save_conf() {
+  mkdir -p "$CONF_DIR"
+  chmod 700 "$CONF_DIR" 2>/dev/null || true
+  umask_old=$(umask)
+  umask 077
+  {
+    echo "# ghorcam — শুধু এই ফোনে রাখা, গিটে যায় না"
+    echo "CF_API_TOKEN=\"${CFG_TOKEN}\""
+    echo "CF_ACCOUNT_ID=\"${CFG_ACCOUNT}\""
+    echo "WORKER_URL=\"${CFG_WORKER}\""
+  } > "$CONF"
+  umask "$umask_old"
+  chmod 600 "$CONF" 2>/dev/null || true
+}
+
+# ── ইনপুট ─────────────────────────────────────────────────────────────────
+ask() { # ask "প্রশ্ন" "ডিফল্ট"
+  local q="$1" def="${2:-}" ans=""
+  if [ -n "$def" ]; then
+    printf '%s [%s]: ' "$q" "$def"
+  else
+    printf '%s: ' "$q"
+  fi
+  read -r ans || ans=""
+  printf '%s' "${ans:-$def}"
+}
+
+ask_secret() { # স্ক্রিনে দেখা যাবে না
+  local q="$1" ans=""
+  printf '%s' "$q"
+  stty -echo 2>/dev/null || true
+  read -r ans || ans=""
+  stty echo 2>/dev/null || true
+  printf '\n'
+  printf '%s' "$ans"
+}
+
+# ── Cloudflare helpers ─────────────────────────────────────────────────────
+cf_verify_token() { # $1 = token → active / invalid
+  local token="$1" body
+  body=$(curl -s -m 25 -H "Authorization: Bearer $token" \
+    https://api.cloudflare.com/client/v4/user/tokens/verify 2>/dev/null || true)
+  printf '%s' "$body" | jq -r '.result.status // "invalid"' 2>/dev/null || echo invalid
+}
+
+cf_first_account() { # $1 = token
+  curl -s -m 25 -H "Authorization: Bearer $1" \
+    https://api.cloudflare.com/client/v4/accounts 2>/dev/null \
+    | jq -r '.result[0].id // empty' 2>/dev/null || true
+}
+
+cf_account_name() { # $1 = token, $2 = account
+  curl -s -m 25 -H "Authorization: Bearer $1" \
+    "https://api.cloudflare.com/client/v4/accounts/$2" 2>/dev/null \
+    | jq -r '.result.name // "unknown"' 2>/dev/null || true
+}
+
+ask_cloudflare() { # টোকেন/অ্যাকাউন্ট না থাকলে চায়, যাচাই করে, সেভ করে
+  if [ -z "$CFG_TOKEN" ]; then
+    say "${c_d}Cloudflare API Token লাগবে (My Profile → API Tokens → Create Token,"
+    say "অনুমতি: Workers, D1, R2 — Edit)। লেখা স্ক্রিনে দেখা যাবে না।${c_o}"
+    CFG_TOKEN=$(ask_secret "API Token: ")
+  fi
+  [ -n "$CFG_TOKEN" ] || die "টোকেন ছাড়া বিল্ড হবে না"
+  CFG_TOKEN=$(printf '%s' "$CFG_TOKEN" | tr -d '[:space:]')
+
+  printf 'টোকেন যাচাই হচ্ছে… '
+  local status=invalid i
+  for i in 1 2 3; do
+    status=$(cf_verify_token "$CFG_TOKEN")
+    [ "$status" = "active" ] && break
+    sleep 3
+  done
+  if [ "$status" != "active" ]; then
+    warn "টোকেন কাজ করছে না ($status)"
+    CFG_TOKEN=""
+    save_conf
+    die "টোকেন ঠিক করে আবার চালান"
+  fi
+  ok "টোকেন ঠিক আছে"
+
+  if [ -z "$CFG_ACCOUNT" ]; then
+    say "${c_d}Account ID ড্যাশবোর্ডে পাবেন (Workers → Overview → Account ID)। খালি রাখলে নিজেই খুঁজে নেবে।${c_o}"
+    CFG_ACCOUNT=$(ask "Account ID (খালি = অটো)" "")
+  fi
+  if [ -z "$CFG_ACCOUNT" ]; then
+    printf 'অ্যাকাউন্ট খোঁজা হচ্ছে… '
+    for i in 1 2 3; do
+      CFG_ACCOUNT=$(cf_first_account "$CFG_TOKEN")
+      [ -n "$CFG_ACCOUNT" ] && break
+      sleep 3
+    done
+  fi
+  CFG_ACCOUNT=$(printf '%s' "$CFG_ACCOUNT" | tr -d '[:space:]')
+  [ -n "$CFG_ACCOUNT" ] || die "Account ID পাওয়া যায়নি — ড্যাশবোর্ড থেকে কপি করে দিন"
+
+  say "অ্যাকাউন্ট: $(cf_account_name "$CFG_TOKEN" "$CFG_ACCOUNT") ($CFG_ACCOUNT)"
+  save_conf
+}
+
+# ── Worker ডিপ্লয় ────────────────────────────────────────────────────────
+deploy_worker() {
+  need_cmd npx || die "Node/npm নেই — pkg install nodejs-lts দিন"
+  [ -f "$REPO/worker/wrangler.toml" ] || die "worker/ পাওয়া যায়নি — $REPO দেখুন"
+
+  local w="$REPO/worker"
+  cd "$w" || die "worker ফোল্ডারে ঢোকা গেল না"
+
+  head_ "Worker + D1 + R2 সেটআপ"
+  if [ ! -d node_modules ]; then
+    say "wrangler নামানো হচ্ছে (একবারই, কয়েক মিনিট লাগতে পারে)…"
+    npm ci --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-fund >/dev/null 2>&1 || die "npm install ব্যর্থ"
+  fi
+
+  export CLOUDFLARE_API_TOKEN="$CFG_TOKEN"
+  export CLOUDFLARE_ACCOUNT_ID="$CFG_ACCOUNT"
+  export WRANGLER_SEND_METRICS=false
+
+  printf 'D1 ডাটাবেস চেক… '
+  local db_id
+  db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="gharcam-db") | .uuid' | head -1 || true)
+  if [ -z "$db_id" ] || [ "$db_id" = "null" ]; then
+    echo "তৈরি হচ্ছে…"
+    npx wrangler d1 create gharcam-db >/dev/null 2>&1 || true
+    db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="gharcam-db") | .uuid' | head -1 || true)
+  fi
+  [ -n "$db_id" ] && [ "$db_id" != "null" ] || die "D1 তৈরি হয়নি — টোকেনে D1 Edit অনুমতি আছে?"
+  ok "D1: $db_id"
+  sed -i "s|^database_id = .*|database_id = \"$db_id\"|" wrangler.toml
+
+  printf 'R2 বাকেট চেক… '
+  if npx wrangler r2 bucket create gharcam-media >/dev/null 2>&1; then ok "তৈরি হলো"; else ok "আগেই আছে"; fi
+
+  head_ "Worker ডিপ্লয়"
+  local log; log=$(mktemp)
+  npx wrangler deploy 2>&1 | tee "$log" || die "ডিপ্লয় ব্যর্থ — উপরের লেখাটা দেখুন (R2 চালু আছে তো?)"
+
+  CFG_WORKER=$(grep -oE 'https://[a-zA-Z0-9._-]+\.workers\.dev' "$log" | head -1 || true)
+  rm -f "$log"
+  [ -n "$CFG_WORKER" ] || die "ডিপ্লয়ের URL পাওয়া যায়নি"
+  save_conf
+  ok "Worker: $CFG_WORKER"
+}
+
+# ── Android টুলচেইন ───────────────────────────────────────────────────────
+setup_android_env() {
+  if [ "$PLATFORM" = "termux" ]; then
+    export ANDROID_HOME="${ANDROID_HOME:-$PREFIX/opt/android-sdk}"
+    export ANDROID_SDK_ROOT="$ANDROID_HOME"
+    if [ -z "${JAVA_HOME:-}" ] && [ -d "$PREFIX/lib/jvm" ]; then
+      JAVA_HOME=$(ls -d "$PREFIX"/lib/jvm/java-*openjdk* 2>/dev/null | head -1)
+      export JAVA_HOME
+    fi
+    local bt
+    bt=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
+    [ -n "$bt" ] && export PATH="$bt:$ANDROID_HOME/platform-tools:$PATH"
+
+    # Termux-এ Google-এর aapt2 (x86_64) চলে না — Termux-এর নিজেরটা ব্যবহার করতে হয়
+    if need_cmd aapt2; then
+      local gp="$HOME/.gradle/gradle.properties"
+      mkdir -p "$HOME/.gradle"
+      if ! grep -q 'android.aapt2FromMavenOverride' "$gp" 2>/dev/null; then
+        printf 'android.aapt2FromMavenOverride=%s/bin/aapt2\n' "$PREFIX" >> "$gp"
+      fi
+    fi
+  fi
+
+  need_cmd java || die "Java নেই — pkg install openjdk-21"
+  [ -d "${ANDROID_HOME:-}" ] || die "Android SDK নেই — pkg install android-sdk"
+}
+
+# ── ১) সার্ভার / প্যানেল ───────────────────────────────────────────────────
+run_server() {
+  head_ "প্যানেল চালু হচ্ছে"
+
+  [ -f "$REPO/web/index.html" ] || die "web/ পাওয়া যায়নি — $REPO দেখুন"
+  need_cmd python3 || need_cmd python || die "Python নেই — pkg install python"
+
+  if [ -z "$CFG_WORKER" ]; then
+    say "প্যানেলটা Worker API-র সাথে কথা বলে। URL-টা দিন"
+    say "${c_d}(যেটা বিল্ডের সময় পেয়েছিলেন — https://gharcam-api.…..workers.dev)${c_o}"
+    CFG_WORKER=$(ask "Worker URL" "")
+    CFG_WORKER=$(printf '%s' "$CFG_WORKER" | tr -d '[:space:]')
+    [ -n "$CFG_WORKER" ] || die "Worker URL ছাড়া প্যানেল চলবে না"
+    save_conf
+  fi
+
+  # রিপো অপরিবর্তিত রেখে আলাদা কপি সার্ভ করা হয়
+  local site="$CONF_DIR/panel"
+  rm -rf "$site"; mkdir -p "$site"
+  cp "$REPO"/web/*.html "$REPO"/web/*.css "$REPO"/web/*.js "$site"/ 2>/dev/null || die "web ফাইল কপি হয়নি"
+  printf 'window.GHORCAM_API = "%s";\n' "$CFG_WORKER" > "$site/config.js"
+
+  local lan=""
+  if need_cmd ip; then
+    lan=$(ip -4 addr show 2>/dev/null | awk '/inet /{print $2}' | cut -d/ -f1 | grep -v '^127\.' | head -1)
+  fi
+
+  say ""
+  ok "API: $CFG_WORKER"
+  say "এই ফোনে:   ${c_b}http://127.0.0.1:$PORT${c_o}"
+  [ -n "$lan" ] && say "একই ওয়াইফাইয়ে অন্য ডিভাইসে: ${c_b}http://$lan:$PORT${c_o}"
+  say "${c_d}বন্ধ করতে Ctrl+C${c_o}"
+  say ""
+
+  ( sleep 2; termux-open-url "http://127.0.0.1:$PORT" >/dev/null 2>&1 || true ) &
+  if need_cmd python3; then
+    python3 -m http.server "$PORT" --bind 0.0.0.0 --directory "$site"
+  else
+    ( cd "$site" && python -m http.server "$PORT" --bind 0.0.0.0 )
+  fi
+}
+
+# ── ২) অ্যাপ বিল্ড ────────────────────────────────────────────────────────
+run_build() {
+  head_ "অ্যাপ (APK) বিল্ড"
+  say "${c_d}দরকার: Cloudflare API Token + Account ID। টোকেন একবার দিলে সেভ থাকবে।${c_o}"
+
+  ask_cloudflare
+  deploy_worker
+
+  say ""
+  printf 'ডিভাইস টোকেন আনা হচ্ছে… '
+  local dev
+  dev=$(curl -fsS -X POST "$CFG_WORKER/api/open/device-token" 2>/dev/null | jq -r '.deviceToken // empty' 2>/dev/null || true)
+  [ -n "$dev" ] || die "ডিভাইস টোকেন পাওয়া যায়নি — Worker ঠিকমতো ডিপ্লয় হয়েছে?"
+  ok "পাওয়া গেছে"
+
+  setup_android_env
+
+  head_ "APK বানানো হচ্ছে (প্রথমবার ১০–২০ মিনিট লাগতে পারে)"
+  cd "$REPO/android" || die "android/ পাওয়া যায়নি"
+  chmod +x gradlew 2>/dev/null || true
+  ./gradlew :app:assembleRelease --no-daemon --console=plain \
+    -Pghorcam.server="$CFG_WORKER" \
+    -Pghorcam.token="$dev" || die "বিল্ড ব্যর্থ — উপরের এরর দেখুন"
+
+  local apk="app/build/outputs/apk/release/app-release.apk"
+  [ -f "$apk" ] || die "APK তৈরি হয়নি"
+  cp "$apk" "$HOME/GhorCam.apk" || die "APK কপি হয়নি"
+
+  say ""
+  ok "তৈরি: ${c_b}$HOME/GhorCam.apk${c_o}"
+  say "সার্ভার: $CFG_WORKER"
+  if need_cmd termux-open; then
+    local yes
+    yes=$(ask "এখনই ইনস্টল করতে চান? (y/n)" "y")
+    [ "$yes" = "y" ] && termux-open "$HOME/GhorCam.apk" >/dev/null 2>&1 || true
+  fi
+  say "${c_d}ফাইলেরা File Manager → Home-এ পাবেন।${c_o}"
+}
+
+# ── কনফিগ ─────────────────────────────────────────────────────────────────
+show_config() {
+  head_ "সেভ করা তথ্য"
+  say "কনফিগ ফাইল : $CONF"
+  say "Worker URL  : ${CFG_WORKER:-—}"
+  say "Account ID  : ${CFG_ACCOUNT:-—}"
+  if [ -n "$CFG_TOKEN" ]; then say "API Token   : ${c_d}সেভ আছে (দেখানো হচ্ছে না)${c_o}"; else say "API Token   : —"; fi
+  say ""
+  local a; a=$(ask "সব মুছে ফেলবেন? (y/n)" "n")
+  if [ "$a" = "y" ]; then
+    rm -f "$CONF"
+    ok "মুছে ফেলা হয়েছে"
+  fi
+}
+
+# ── মেনু ──────────────────────────────────────────────────────────────────
+menu() {
+  while true; do
+    say ""
+    say "${c_b}ঘর ক্যামেরা${c_o} ${c_d}— কী করতে চান?${c_o}"
+    hr
+    say "  ${c_b}1${c_o})  সার্ভার / প্যানেল চালাও"
+    say "  ${c_b}2${c_o})  অ্যাপ (APK) বিল্ড করো"
+    say "  ${c_b}3${c_o})  সেভ করা টোকেন/URL"
+    say "  ${c_b}0${c_o})  বের হও"
+    hr
+    printf 'নম্বর দিন: '
+    local ch
+    read -r ch || exit 0
+    case "$ch" in
+      1) run_server ;;
+      2) run_build ;;
+      3) show_config ;;
+      0|q|Q|"") exit 0 ;;
+      *) warn "১, ২, ৩ বা ০ দিন" ;;
+    esac
+  done
+}
+
+# ── শুরু ──────────────────────────────────────────────────────────────────
+load_conf
+
+case "${1:-}" in
+  server) run_server ;;
+  build)  run_build ;;
+  config) show_config ;;
+  ""|menu) menu ;;
+  -h|--help|help)
+    say "ghorcam [server|build|config]"
+    say "  server  প্যানেল লোকালি চালাও"
+    say "  build   Worker ডিপ্লয় + APK বিল্ড"
+    say "  config  সেভ করা টোকেন/URL"
+    ;;
+  *) die "অজানা অপশন: $1 (server / build / config)" ;;
+esac

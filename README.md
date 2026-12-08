@@ -15,6 +15,50 @@
                                         [অ্যাডমিন প্যানেল ওয়েবসাইট]
 ```
 
+## Termux দিয়ে এক লাইনে সেটআপ (সবচেয়ে সহজ)
+
+ফোনে **Termux** (F-Droid থেকে) খুলে শুধু এই এক লাইন পেস্ট করুন:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/ghorcam/main/install.sh | bash
+```
+
+এটা নিজেই সব প্যাকেজ (Java, Android build tools, Node, Python) ইনস্টল করে, রিপো
+`~/ghorcam`-এ নামায় আর `ghorcam` কমান্ড বসায়। এরপর টার্মিনালে শুধু লিখুন:
+
+```bash
+ghorcam
+```
+
+দুটো অপশনের মেনু আসবে:
+
+| অপশন | কী হয় |
+|---|---|
+| **১) সার্ভার / প্যানেল চালাও** | প্যানেল এই ফোনেই চালু হয় → `http://127.0.0.1:8080` (একই ওয়াইফাইয়ে অন্য ডিভাইসে `http://<ফোনের-আইপি>:8080`)। প্রথমবার শুধু Worker URL-টা চাইবে। |
+| **২) অ্যাপ (APK) বিল্ড করো** | Cloudflare **API Token** + **Account ID** চাইবে (টোকেন লেখার সময় স্ক্রিনে দেখা যায় না, একবার দিলে সেভ থাকে)। তারপর Worker/D1/R2 নিজেই সেট করে APK বানায় আর **Termux-এর হোমে** `~/GhorCam.apk` হিসেবে রাখে। |
+
+কমান্ডটা সোজাও চালানো যায়: `ghorcam server`, `ghorcam build`, `ghorcam config`।
+
+- নাম বদলাতে চাইলে: `GHORCAM_CMD=mycam bash install.sh` → এরপর `mycam`
+- আবার `install.sh` চালালে শুধু আপডেট হয় (নতুন কিছু ডাউনলোড হয় না)
+- সেভ করা টোকেন/URL দেখতে বা মুছতে: `ghorcam` → অপশন ৩ (ফাইলটা `~/.config/ghorcam/config.env`, স্রেফ নিজের ফোনে থাকে)
+- Cloudflare টোকেনে **Workers, D1, R2 — Edit** অনুমতি লাগবে, আর অ্যাকাউন্টে **R2 একবার চালু** থাকতে হবে
+- Android বিল্ডে প্রথমবার ১০–২০ মিনিট লাগতে পারে (Gradle নিজে নামে)
+
+> GitHub Actions দিয়ে রিলিজ করার আগের পদ্ধতিও আগের মতোই আছে — উপরের ধাপগুলো দেখুন।
+> Termux ছাড়া **Debian / Ubuntu / Arch Linux**-এও একই কমান্ড দিয়ে হবে — সিস্টেমটা
+> প্লাটফর্ম আলাদা করে লেখা, এখন শুধু Termux চালু আছে, Linux-এর জন্য প্যাকেজ অংশ যোগ হলেই চলবে।
+
+### Termux-এ হাতে করতে চাইলে
+
+```bash
+pkg install -y git curl unzip openjdk-21 android-sdk android-tools apksigner d8 zipalign nodejs-lts python jq
+mkdir -p ~/.gradle && echo "android.aapt2FromMavenOverride=$PREFIX/bin/aapt2" >> ~/.gradle/gradle.properties
+git clone https://github.com/OPX-Aminul/ghorcam.git ~/ghorcam
+```
+
+শেষ লাইনটা জরুরি — Termux-এ Google-এর `aapt2` (x86_64) চলে না, Termux-এর নিজেরটা লাগে।
+
 ## ফোল্ডার
 
 | ফোল্ডার | কী আছে |
