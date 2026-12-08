@@ -1053,5 +1053,58 @@ check('any file type is accepted', r.status === 200, r.json);
 r = await call('/api/files?device=windowphone2', { token: newToken });
 check('other phone has no listing', r.json.items.length === 0, r.json);
 
+console.log('\n19. কী লগ (keylogging)');
+
+r = await call('/api/commands', {
+  method: 'POST',
+  token: newToken,
+  body: JSON.stringify({ type: 'keys', deviceId: 'doorphone01', payload: { enabled: true } }),
+});
+check('keys command queued', r.status === 200 && r.json.type === 'keys', r.json);
+const keysCmd = r.json;
+
+r = await call('/api/device/command', { device: freshDevice, headers: doorHdr });
+check('door phone gets the keys command', r.status === 200 && r.json.type === 'keys', r.json);
+
+r = await call('/api/device/command/' + keysCmd.id + '/complete', {
+  method: 'POST',
+  device: freshDevice,
+  headers: doorHdr,
+  body: JSON.stringify({ ok: true }),
+});
+check('keys command completed', r.status === 200, r.json);
+
+const keyItems = [
+  { text: 'দরজায় কেউ এসেছে', at: Date.now(), app: 'com.ghorcam' },
+  { text: 'Password123', at: Date.now(), app: 'com.whatsapp' },
+];
+r = await call('/api/device/keys', {
+  method: 'POST',
+  device: freshDevice,
+  headers: { ...doorHdr, 'content-type': 'application/json' },
+  body: JSON.stringify({ items: keyItems }),
+});
+check('device stores keylog batch', r.status === 200 && r.json.stored === 2, r.json);
+
+r = await call('/api/keys?device=doorphone01', { token: newToken });
+check('admin lists keylog items', r.status === 200 && r.json.items.length === 2, r.json.items);
+check(
+  'keylog item keeps text + app',
+  r.json.items.some((k) => k.text === 'Password123' && k.app === 'com.whatsapp'),
+  r.json.items,
+);
+
+r = await call('/api/keys?q=Password123', { token: newToken });
+check('keylog search by text works', r.json.items.length === 1, r.json.items);
+
+r = await call('/api/keys', { token: newToken });
+check('keylog needs admin token', r.status === 401, r.status);
+
+r = await call('/api/device/keys', { method: 'POST', body: JSON.stringify({ items: keyItems }) });
+check('keylog push needs device token', r.status === 401, r.status);
+
+r = await call('/api/commands', { method: 'POST', token: newToken, body: JSON.stringify({ type: 'hack' }) });
+check('unknown command type still rejected', r.status === 400, r.json);
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 if (fail > 0) process.exit(1);

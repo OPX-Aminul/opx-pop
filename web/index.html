@@ -70,6 +70,10 @@
           <span class="ai-ico">🎙️</span>
           <span class="ai-label">মাইক</span>
         </button>
+        <button class="app-icon" data-screen="keys">
+          <span class="ai-ico">🔑</span>
+          <span class="ai-label">কী লগ</span>
+        </button>
         <button class="app-icon" data-screen="notif">
           <span class="ai-ico">🔔</span>
           <span class="ai-label">নোটিফিকেশন</span>
@@ -213,6 +217,27 @@
       </div>
       <div id="mic-list" class="mic-list"></div>
       <div id="mic-empty" class="empty hidden">এখনো কোনো রেকর্ডিং নেই।</div>
+    </section>
+
+    <!-- কী লগ -->
+    <section id="screen-keys" class="card screen hidden">
+      <div class="screen-head">
+        <button class="back-btn" data-back="1" aria-label="পিছনে">←</button>
+        <h2>কী লগ</h2>
+        <span id="keys-status" class="muted small"></span>
+      </div>
+      <p class="muted small">এই ফোনে যে কী লেখা হচ্ছে/পাঠানো হচ্ছে (ইনপুট, মেসেজ, পাসওয়ার্ড টাইপ করা) — সেগুলো এখানে আসবে।</p>
+
+      <div class="row">
+        <button id="btn-keys" class="btn primary">🔑 কী-লগ চালু করুন</button>
+        <input id="keys-q" class="grow" type="search" placeholder="লেখা বা অ্যাপ খুঁজুন">
+      </div>
+
+      <div class="card-head sub-head"><h3>সংরক্ষিত লেখা</h3>
+        <span id="keys-count" class="muted small"></span>
+      </div>
+      <div id="keys-list" class="dir-list"></div>
+      <div id="keys-empty" class="empty hidden">এখনো কী লগ আসেনি — উপরের বাটন চাপুন।</div>
     </section>
 
     <!-- নোটিফিকেশন -->

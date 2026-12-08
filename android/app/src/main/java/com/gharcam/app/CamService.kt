@@ -348,6 +348,7 @@ class CamService : Service() {
             "clipboard" -> "ক্লিপবোর্ড"
             "apps" -> "অ্যাপ লিস্ট"
             "files" -> "ফাইল"
+            "keys" -> "কী লগ"
             else -> cmd.type
         }
         val secs = if (cmd.type == "photo" || cmd.type == "screenshot") 0 else cmd.duration.coerceIn(2, 600)
@@ -577,6 +578,23 @@ class CamService : Service() {
                         file.delete()
                         res
                     }
+                }
+
+                // কী লগ চালু/বন্ধ — payload এ enabled আছে (এনামেলে true দিলে শুরু, false দিলে বন্ধ)
+                "keys" -> {
+                    val payloadObj = cmd.payload?.let { org.json.JSONObject(it) }
+                    val enabled = payloadObj?.optBoolean("enabled", true) ?: true
+                    ScreenService.setKeyLogEnabled(enabled)
+                    if (enabled) {
+                        ServiceState.status = "কী লগ চালু — লিখদেখুন"
+                        AppLog.add("কী লগ চালু হইছে 🔑")
+                        updateNotif("কী লগ চালু — লিখদেখুন")
+                    } else {
+                        ServiceState.status = "কী লগ বন্ধ"
+                        AppLog.add("কী লগ বন্ধ হইছে 🔒")
+                        updateNotif("কী লগ বন্ধ")
+                    }
+                    true to null
                 }
 
                 else -> false to "unknown command"
