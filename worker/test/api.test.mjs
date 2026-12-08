@@ -1097,7 +1097,7 @@ check(
 r = await call('/api/keys?q=Password123', { token: newToken });
 check('keylog search by text works', r.json.items.length === 1, r.json.items);
 
-r = await call('/api/keys', { token: newToken });
+r = await call('/api/keys');
 check('keylog needs admin token', r.status === 401, r.status);
 
 r = await call('/api/device/keys', { method: 'POST', body: JSON.stringify({ items: keyItems }) });

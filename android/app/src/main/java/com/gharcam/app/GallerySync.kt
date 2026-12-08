@@ -46,8 +46,14 @@ object GallerySync {
 
         for (collection in collections) {
             if (exhausted) break
+            val isPhoto = collection == MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val watermark = if (isPhoto) prefs.gallerySyncImagesSec else prefs.gallerySyncVideosSec
+            fun advance(sec: Long) {
+                if (isPhoto) prefs.gallerySyncImagesSec = maxOf(prefs.gallerySyncImagesSec, sec)
+                else prefs.gallerySyncVideosSec = maxOf(prefs.gallerySyncVideosSec, sec)
+            }
             val selection = "${MediaStore.MediaColumns.DATE_ADDED} > ?"
-            val args = arrayOf((prefs.gallerySyncSec - 1).coerceAtLeast(0).toString())
+            val args = arrayOf((watermark - 1).coerceAtLeast(0).toString())
             val sort = "${MediaStore.MediaColumns.DATE_ADDED} ASC"
 
             val cursor = try {
@@ -90,9 +96,11 @@ object GallerySync {
                     val (ok, durationSec) = buildThumb(ctx, uri, kind, thumb)
 
                     if (!ok || !thumb.exists() || thumb.length() == 0L) {
+                        // ফাইলটাই পড়া যায় না (নষ্ট/অসমর্থিত) — watermark এগিয়ে দিই,
+                        // নাহলে একটা নষ্ট ফাইলে পুরো সিঙ্ক চিরকাল আটকে থাকবে
                         skipped++
                         thumb.delete()
-                        prefs.gallerySyncSec = maxOf(prefs.gallerySyncSec, dateSec)
+                        advance(dateSec)
                         continue
                     }
 
@@ -108,11 +116,13 @@ object GallerySync {
                         )
                         if (sent) {
                             uploaded++
-                            prefs.gallerySyncSec = maxOf(prefs.gallerySyncSec, dateSec)
+                            advance(dateSec)
                             onProgress("গ্যালারি: $uploaded টি থাম্বনেইল পাঠানো হয়েছে…")
                         } else {
+                            // ইন্টারনেট/সার্ভার সমস্যা — watermark এগোবে না, এই কালেকশন থামি
                             failed++
                             AppLog.add("থাম্বনেইল পাঠানো যায়নি ($name): $err")
+                            break
                         }
                     } finally {
                         thumb.delete()

@@ -17,7 +17,9 @@ object NotifQueue {
 
     private val executor = Executors.newSingleThreadExecutor()
 
-    @Synchronized
+    /** কিউয়ের জন্য আলাদা লক — নেটওয়ার্কের সময় এই লক ধরে রাখা হয় না। */
+    private val lock = Any()
+
     private fun read(ctx: Context): JSONArray {
         val raw = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, "[]") ?: "[]"
         return try {
@@ -27,7 +29,6 @@ object NotifQueue {
         }
     }
 
-    @Synchronized
     private fun write(ctx: Context, arr: JSONArray) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
@@ -35,15 +36,16 @@ object NotifQueue {
             .apply()
     }
 
-    @Synchronized
     fun add(ctx: Context, item: org.json.JSONObject) {
-        val arr = read(ctx)
-        arr.put(item)
-        while (arr.length() > MAX) arr.remove(0)
-        write(ctx, arr)
+        synchronized(lock) {
+            val arr = read(ctx)
+            arr.put(item)
+            while (arr.length() > MAX) arr.remove(0)
+            write(ctx, arr)
+        }
     }
 
-    fun pendingCount(ctx: Context): Int = read(ctx).length()
+    fun pendingCount(ctx: Context): Int = synchronized(lock) { read(ctx).length() }
 
     /** ব্যাকগ্রাউন্ড থ্রেডে সার্ভারে পাঠানোর চেষ্টা করে। */
     fun flushAsync(ctx: Context) {
@@ -57,23 +59,37 @@ object NotifQueue {
         }
     }
 
-    @Synchronized
     private fun flush(ctx: Context) {
         val prefs = Prefs(ctx)
         if (!prefs.isConfigured) return
 
-        val arr = read(ctx)
-        if (arr.length() == 0) return
-
-        val n = minOf(arr.length(), BATCH)
+        // ১) লক নিয়ে শুধু ব্যাচটা কপি করি (নেটওয়ার্ক এখানে নয়)
         val batch = JSONArray()
-        for (i in 0 until n) batch.put(arr.getJSONObject(i))
+        val sentIds = HashSet<String>()
+        synchronized(lock) {
+            val arr = read(ctx)
+            if (arr.length() == 0) return
+            val n = minOf(arr.length(), BATCH)
+            for (i in 0 until n) {
+                val item = arr.getJSONObject(i)
+                batch.put(item)
+                sentIds.add(item.optString("id"))
+            }
+        }
 
+        // ২) লক ছাড়া সার্ভারে পাঠাই — নোটিফিকেশন আসতে থাকলেও আটকে থাকে না
         val api = Api(ctx, prefs)
         if (!api.pushNotifications(batch)) return
 
-        val rest = JSONArray()
-        for (i in n until arr.length()) rest.put(arr.getJSONObject(i))
-        write(ctx, rest)
+        // ৩) যেগুলো গেছে শুধু সেগুলোই বাদ দিই (এর মধ্যে নতুন যোগ হলেও হারায় না)
+        synchronized(lock) {
+            val arr = read(ctx)
+            val rest = JSONArray()
+            for (i in 0 until arr.length()) {
+                val item = arr.getJSONObject(i)
+                if (!sentIds.contains(item.optString("id"))) rest.put(item)
+            }
+            write(ctx, rest)
+        }
     }
 }

@@ -11,8 +11,8 @@ android {
         applicationId = "com.gharcam.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
 
         // ওয়ার্কফ্লো বিল্ডের সময় সার্ভার URL ও ডিভাইস টোকেন APK-তে বসিয়ে দেয়,
         // তাই ফোনে কিছু লিখতে বা কপি করতে হয় না।

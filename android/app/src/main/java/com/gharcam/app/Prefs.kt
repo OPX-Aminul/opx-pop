@@ -57,10 +57,30 @@ class Prefs(context: Context) {
         get() = sp.getInt("motion_cooldown", 30)
         set(value) = sp.edit().putInt("motion_cooldown", value).apply()
 
-    /** এই সময়ের (সেকেন্ড) পরে যোগ হওয়া গ্যালারির ফাইলগুলো এখনো পাঠানো হয়নি। */
-    var gallerySyncSec: Long
-        get() = sp.getLong("gallery_sync_sec", 0L)
-        set(value) = sp.edit().putLong("gallery_sync_sec", value).apply()
+    /**
+     * গ্যালারি সিঙ্কের শেষ পাঠানো ফাইলের সময় (সেকেন্ড)।
+     * ছবি আর ভিডিও আলাদা রাখা হয় — নাহলে একটা বড় ভিডিও আটকে গেলে
+     * নতুন ছবিগুলোও পিছিয়ে পড়ে।
+     */
+    var gallerySyncImagesSec: Long
+        get() {
+            val saved = sp.getLong("gallery_sync_images_sec", -1L)
+            // পুরোনো ভার্সনের একটাই watermark ছিল — সেখান থেকেই শুরু করা হয়
+            return if (saved >= 0L) saved else sp.getLong("gallery_sync_sec", 0L)
+        }
+        set(value) = sp.edit().putLong("gallery_sync_images_sec", value).apply()
+
+    var gallerySyncVideosSec: Long
+        get() {
+            val saved = sp.getLong("gallery_sync_videos_sec", -1L)
+            return if (saved >= 0L) saved else sp.getLong("gallery_sync_sec", 0L)
+        }
+        set(value) = sp.edit().putLong("gallery_sync_videos_sec", value).apply()
+
+    /** কী-লগ চালু আছে কি না — সার্ভিস রিস্টার্ট হলেও মনে থাকে। */
+    var keyLogEnabled: Boolean
+        get() = sp.getBoolean("keylog_enabled", false)
+        set(value) = sp.edit().putBoolean("keylog_enabled", value).apply()
 
     /** নতুন ছবি এলে নিজে থেকেই পাঠাবে কি না। */
     var galleryAutoSync: Boolean

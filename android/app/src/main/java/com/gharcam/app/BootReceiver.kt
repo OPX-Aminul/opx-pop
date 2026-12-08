@@ -16,7 +16,9 @@ class BootReceiver : BroadcastReceiver() {
                 CamService.intent(context, CamService.ACTION_START),
             )
             AppLog.add("রিস্টার্টের পর সার্ভিস চালু করা হলো")
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            // Android 12+ এ ব্যাকগ্রাউন্ড থেকে সার্ভিস শুরু করতে দেয় না — ক্র্যাশ না করে লগ রাখি
+            AppLog.add("রিস্টার্টের পর সার্ভিস চালু করা যায়নি: ${e.message} — ফোনে অ্যাপটা একবার খুলুন")
         }
     }
 }

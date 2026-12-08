@@ -229,6 +229,7 @@
     state.keysNextBefore = null;
     state.keysNewestTs = 0;
     state.keysCapturing = false;
+    paintKeysBtn();
     state.kind = 'all';
     document.querySelectorAll('#gal-tabs .tab').forEach((t) => t.classList.toggle('active', t.dataset.kind === 'all'));
     $('notif-q').value = '';
@@ -647,7 +648,9 @@
         <span class="badge">অডিও</span>${dl}
       </div>`;
     }
-    const src = it.thumb_key || it.source === 'phone_gallery' ? thumbUrl(it) : mediaUrl(it);
+    // গ্যালারির ফাইল সার্ভারে শুধু থাম্বনেইল হিসেবে থাকে, তাই ওগুলোতে thumb URL
+    const useThumb = !!it.thumb_key || it.source === 'phone_gallery';
+    const src = useThumb ? thumbUrl(it) : mediaUrl(it);
     const badge = it.kind === 'video' ? `▶ ${label}` : label;
     const tag = it.source === 'phone_gallery' ? ' · ফোন' : '';
     return `<div class="tile${fresh}">
@@ -843,7 +846,8 @@
     const started = Date.now();
     const deviceId = state.device.id;
     state.watching = setInterval(async () => {
-      if (Date.now() - started > 4 * 60 * 1000) {
+      // ১২ মিনিট — সার্ভারের COMMAND_TIMEOUT-এর সাথে মিলিয়ে রাখা
+      if (Date.now() - started > 12 * 60 * 1000) {
         clearInterval(state.watching);
         statusEl.textContent = 'সাড়া পাওয়া যায়নি — ফোন অনলাইন কিনা দেখুন';
         return;
@@ -1054,6 +1058,14 @@
     toast(`${items.length} টি নতুন কী লগ এসেছে`);
   }
 
+  /** কী-লগ বাটনের লেখা বর্তমান অবস্থার সাথে মিলিয়ে দিই। */
+  function paintKeysBtn() {
+    const b = $('btn-keys');
+    if (!b) return;
+    b.textContent = state.keysCapturing ? '⏹ কী-লগ বন্ধ করুন' : '🔑 কী-লগ চালু করুন';
+    b.disabled = false;
+  }
+
   function renderKeys() {
     const q = ($('keys-q').value || '').trim().toLowerCase();
     const rows = (state.keys || []).filter(
@@ -1212,16 +1224,20 @@
       $('vol-value').textContent = $('vol-range').value + '%';
     });
     $('btn-speak').addEventListener('click', () => applySpeech());
-    const syncKeysBtn = () => {
-      const b = $('btn-keys');
-      b.textContent = state.keysCapturing ? '⏹ কী-লগ বন্ধ করুন' : '🔑 কী-লগ চালু করুন';
-      b.disabled = false;
-    };
-    syncKeysBtn();
+    paintKeysBtn();
     $('btn-keys').addEventListener('click', () => {
       state.keysCapturing = !state.keysCapturing;
-      syncKeysBtn();
+      paintKeysBtn();
       sendCommand('keys', 'back', 0, $('keys-status'), { enabled: state.keysCapturing });
+    });
+    $('btn-gallery-sync').addEventListener('click', () => {
+      const btn = $('btn-gallery-sync');
+      btn.disabled = true;
+      // সিঙ্কে সময় লাগতে পারে — ১৫ সেকেন্ড পর বাটন আবার চালু হয়ে যায়
+      setTimeout(() => {
+        btn.disabled = false;
+      }, 15000);
+      sendCommand('gallery', 'back', 1, $('gal-sync-status'));
     });
     $('spk-file').addEventListener('change', () => {
       const file = ($('spk-file').files && $('spk-file').files[0]) || null;

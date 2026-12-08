@@ -25,11 +25,15 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         val payload: String?,
     )
 
-    private fun open(path: String, method: String): HttpURLConnection {
+    private fun open(
+        path: String,
+        method: String,
+        readTimeoutMs: Int = 180000,
+    ): HttpURLConnection {
         val conn = URL(prefs.serverUrl.trimEnd('/') + path).openConnection() as HttpURLConnection
         conn.requestMethod = method
         conn.connectTimeout = 15000
-        conn.readTimeout = 180000
+        conn.readTimeout = readTimeoutMs
         conn.setRequestProperty("X-Device-Token", prefs.deviceToken)
         // নিজের ফোনের আইডি — প্যানেলে একাধিক ফোন আলাদা করে চেনার জন্য
         conn.setRequestProperty("X-Device-Id", prefs.deviceId)
@@ -58,7 +62,7 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
                 .put("rooted", isRooted())
                 .put("battery", batteryLevel())
                 .put("network", networkType())
-                .put("app", "1.0")
+                .put("app", BuildConfig.VERSION_NAME)
                 .put("admin", isAdminActive())
                 .toString()
             conn.outputStream.use { it.write(body.toByteArray()) }
@@ -203,7 +207,8 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         if (!name.isNullOrBlank()) query += "&name=" + URLEncoder.encode(name, "UTF-8")
 
         return try {
-            val conn = open(query, "POST")
+            // বড় ভিডিও ধীর ইন্টারনেটে গেলে সার্ভারের উত্তর আসতে দেরি হয়
+            val conn = open(query, "POST", 600000)
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", mime)
             conn.setFixedLengthStreamingMode(file.length())
@@ -290,7 +295,7 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
             "&duration=" + durationSec
 
         return try {
-            val conn = open(query, "POST")
+            val conn = open(query, "POST", 600000)
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "image/jpeg")
             conn.setFixedLengthStreamingMode(file.length())
@@ -323,7 +328,7 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         }
 
         return try {
-            val conn = open(path, "POST")
+            val conn = open(path, "POST", 600000)
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", mime)
             conn.setFixedLengthStreamingMode(file.length())
@@ -373,6 +378,28 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
             val body = JSONObject().put("items", items).toString()
+            conn.setFixedLengthStreamingMode(body.toByteArray().size)
+            conn.outputStream.use { it.write(body.toByteArray()) }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                conn.inputStream?.close()
+                true
+            } else {
+                drain(conn)
+                false
+            }
+        } catch (e: Exception) {
+            false
+        }
+    }
+
+    /** Send বাটনে চাপলে শেষ কী-লগ এন্ট্রিটা "পাঠানো হয়েছে" হিসেবে ট্যাগ হয়। */
+    fun markKeySent(app: String, at: Long): Boolean {
+        return try {
+            val conn = open("/api/device/keys/sent", "POST")
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json")
+            val body = JSONObject().put("app", app).put("at", at).toString()
             conn.setFixedLengthStreamingMode(body.toByteArray().size)
             conn.outputStream.use { it.write(body.toByteArray()) }
             val code = conn.responseCode
