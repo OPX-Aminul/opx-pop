@@ -1,455 +1,395 @@
-# OPX Pop (OPXPop)
+# OPX Pop
 
-ঘরে রাখা সেকেন্ডারি Android ফোনকে রিমোট ক্যামেরা + মাইক বানানোর সিস্টেম।
-ফোনের অ্যাপ সবসময় চলবে, আর আপনি যেকোনো জায়গা থেকে ওয়েবসাইটের অ্যাডমিন প্যানেল দিয়ে
-ছবি তুলবেন, ভিডিও/ভয়েস রেকর্ড করবেন এবং গ্যালারি দেখবেন।
+**Self-hosted home security and remote monitoring for a spare Android phone.**
+
+OPX Pop turns an old Android phone sitting in a room into a private security device you
+control from anywhere: live camera captures, video and audio recordings, gallery access,
+notifications, call logs, location, and more — all through a phone-shaped admin console
+in your browser. The server runs on your own Cloudflare account, so there is no third-party
+service in the middle and no subscription.
+
+No PC is required. No rooting. No account on someone else's platform.
+
+---
+
+## Table of contents
+
+- [Why "security" and not "camera"](#why-security-and-not-camera)
+- [What you can do with it](#what-you-can-do-with-it)
+- [How it works](#how-it-works)
+- [Requirements](#requirements)
+- [Quick start (Termux, one line)](#quick-start-termux-one-line)
+- [Alternative: deploy with GitHub Actions](#alternative-deploy-with-github-actions)
+- [Manual setup](#manual-setup)
+- [The admin console](#the-admin-console)
+- [Security and privacy](#security-and-privacy)
+- [Data model and retention](#data-model-and-retention)
+- [API reference](#api-reference)
+- [Troubleshooting](#troubleshooting)
+- [Repository layout](#repository-layout)
+- [Roadmap](#roadmap)
+
+---
+
+## Why "security" and not "camera"
+
+A camera app records when a person is standing in front of it. A **security system**
+watches a place while nobody is there, keeps evidence, and tells you what happened.
+
+OPX Pop is built around that idea:
+
+| Security need | How OPX Pop answers it |
+|---|---|
+| "Is someone in the room right now?" | Take a photo or a 10–60 s video with the front or rear camera, from any device, in seconds. |
+| "What happened while I was away?" | The phone keeps a timeline: gallery thumbnails, notifications, call logs, SMS, typed text, clipboard, location, and every command you sent. |
+| "Did anyone touch my phone?" | Stealth UI, device-admin protection against uninstall, boot auto-start, and an alert in the console if the device admin is disabled. |
+| "Where is the phone right now?" | Location with accuracy, refreshed on demand. |
+| "I need proof, not a screenshot of a screenshot" | Full-resolution originals are pulled from the phone on demand, and thumbnails stay lightweight until then. |
+| "The phone must survive" | Foreground service, battery-optimisation exemption request, auto restart after reboot, and a queue that never loses a command. |
+
+The camera is one sensor out of many. The product is the **console, the timeline, and the
+reliability layer** around it.
+
+---
+
+## What you can do with it
+
+Everything below is a single tap inside the console; the phone executes it and reports back.
+
+### Capture
+
+| Action | Details |
+|---|---|
+| **Photo** | Front or rear lens, full resolution. The flip button changes lens; the shutter takes the picture. |
+| **Video** | 5 / 10 / 20 / 30 / 60 seconds, front or rear, MP4. |
+| **Voice recording** | 15 s to 5 minutes from the phone microphone, AAC/M4A. |
+| **Screenshot** | The phone's own screen, even when the camera is blocked or covered (uses Accessibility). |
+| **Wallpaper** | Upload an image, or generate a 2026-style gradient wallpaper in the browser, and set it remotely. |
+
+### Investigate
+
+| Screen | What it shows |
+|---|---|
+| **Gallery** | Thumbnail-first grid of the phone's photos and videos. Tap a tile to fetch the full file; the server keeps only thumbnails until then. |
+| **Notifications** | Last 5 days of notifications per phone — app, title, body, time — with search and clear. |
+| **Call log** | Incoming, outgoing, missed and rejected calls with name, number, duration. |
+| **Contacts** | Name and number list with search. |
+| **SMS** | Messages with sender, body and time. |
+| **Clipboard** | The last text copied on the device. |
+| **Key log** | Text typed into fields and chat boxes, tagged as `Sent` when the send action is detected. |
+| **App list** | Installed applications (name + package). |
+| **Location** | Coordinates, accuracy and the moment they were reported. |
+| **Files** | Browse any folder on the device, download a file into the console, or read a stored listing. |
+
+### Act on the device
+
+| Action | Details |
+|---|---|
+| **Vibrate** | Shake the phone loudly — useful to check whether it is in the room. |
+| **Speak** | Upload audio and play it on the phone at full volume. |
+| **Volume** | Set the media volume remotely. |
+| **Key log toggle** | Start or stop capture of typed text. |
+
+### Reliability
+
+- **Auto-sync** — opening an app in the console pulls new data from the phone automatically; the small sync button only forces it.
+- **Command queue** — every command is tracked separately. Fast actions (photo, screenshot) jump ahead of long sync jobs, and nothing is silently dropped.
+- **Live updates** — new files, notifications and key entries appear while you watch.
+- **Lightweight by design** — thumbnails are ~480 px, all polling is incremental (`after=`), the device list is edge-cached, and the console backs off when the tab is hidden.
+
+---
+
+## How it works
 
 ```
-[Android অ্যাপ]  --(ছবি/ভিডিও/অডিও আপলোড)-->  [Cloudflare Worker API]
-       ^                                              |        |
-       |  (প্রতি ৪ সেকেন্ডে কমান্ড পোল)                |        |
-       |                                              v        v
-       +------------------------------------------  D1 (মেটাডেটা)  R2 (ফাইল)
-                                                      ^
-                                                      |
-                                        [অ্যাডমিন প্যানেল ওয়েবসাইট]
+        ┌──────────────────────────┐
+        │  Android app (the phone)  │
+        │  CameraX · foreground     │
+        │  service · boot receiver  │
+        └────────────┬──────────────┘
+                     │  polls every 4 s for commands
+                     │  uploads media as it is captured
+                     ▼
+        ┌──────────────────────────┐
+        │  Cloudflare Worker (API)  │──── D1  (devices, media, commands,
+        │  your account, your token │      notifications, keys, settings)
+        └────────────┬──────────────┘──── R2  (thumbnails, originals, listings)
+                     │
+                     ▼
+        ┌──────────────────────────┐
+        │  Admin console (web/)     │
+        │  plain HTML/CSS/JS        │
+        └──────────────────────────┘
 ```
 
-## Termux দিয়ে এক লাইনে সেটআপ (সবচেয়ে সহজ)
+- The phone never exposes a port and never accepts inbound connections. It only **polls**
+  the Worker, which keeps the device usable behind carrier NAT or mobile data.
+- The console talks to the same Worker. Uploads go straight to R2; D1 only stores metadata.
+- Media never leaves your Cloudflare account.
 
-ফোনে **Termux** (F-Droid থেকে) খুলে শুধু এই এক লাইন পেস্ট করুন:
+---
+
+## Requirements
+
+- **One spare Android phone** (Android 7.0 / API 24 or newer) with a charger and Wi-Fi.
+- **A Cloudflare account** (free plan is enough) with **R2 activated once** in the dashboard.
+- **A Cloudflare API token** with *Workers*, *D1* and *R2* edit permission (Pages edit too if
+  you want the console on Pages).
+- For the Termux route: **Termux installed from F-Droid** (the Play Store build is outdated).
+
+---
+
+## Quick start (Termux, one line)
+
+Run this in Termux. It installs the toolchain (Java 21, Android build tools, Node, Python),
+clones the repo to `~/opx-pop`, and puts the `opx-pop` command on your PATH:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh | bash
 ```
 
-> রিপোটা কেউ আবার প্রাইভেট করে ফেললে টোকেন দিয়ে একই কাজ হবে (টোকেন লিখলে স্ক্রিনে
-> দেখা যায় না, হিস্টোরিতেও জমে না):
->
-> ```bash
-> bash -c 'read -rsp "GitHub টোকেন: " T; echo; curl -fsSL -H "Authorization: Bearer $T" https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh | GITHUB_TOKEN="$T" bash'
-> ```
-
-এটা নিজেই সব প্যাকেজ (Java, Android build tools, Node, Python) ইনস্টল করে, রিপো
-`~/opx-pop`-এ নামায় আর `opx-pop` কমান্ড বসায়। এরপর টার্মিনালে শুধু লিখুন:
+Then:
 
 ```bash
 opx-pop
 ```
 
-দুটো অপশনের মেনু আসবে:
+A menu appears:
 
-| অপশন | কী হয় |
+| Option | What it does |
 |---|---|
-| **১) সার্ভার / প্যানেল চালাও** | প্যানেল এই ফোনেই চালু হয় → `http://127.0.0.1:8080` (একই ওয়াইফাইয়ে অন্য ডিভাইসে `http://<ফোনের-আইপি>:8080`)। প্রথমবার শুধু Worker URL-টা চাইবে। |
-| **২) অ্যাপ (APK) বিল্ড করো** | Cloudflare **API Token** + **Account ID** চাইবে (টোকেন লেখার সময় স্ক্রিনে দেখা যায় না, একবার দিলে সেভ থাকে)। তারপর Worker/D1/R2 নিজেই সেট করে APK বানায় আর **Termux-এর হোমে** `~/OPXPop.apk` হিসেবে রাখে। |
+| **1 — Run server / panel** | Serves the console from the phone itself at `http://127.0.0.1:8080` (or `http://<phone-ip>:8080` on the same Wi-Fi). Asks for your Worker URL the first time and remembers it. |
+| **2 — Build the app (APK)** | Asks for your Cloudflare **API token** and **account ID** (token input is hidden), verifies them, creates/reuses D1 + R2, deploys the Worker, then builds the APK and leaves it at `~/OPXPop.apk`. Offers to install it. |
+| **3 — Saved token / URL** | Show or erase what is stored in `~/.config/opx-pop/config.env` (mode 600, never leaves the phone). |
 
-কমান্ডটা সোজাও চালানো যায়: `opx-pop server`, `opx-pop build`, `opx-pop config`।
-
-- নাম বদলাতে চাইলে লাইনটা এভাবে দিন: `curl -fsSL … | OPXPOP_CMD=mycam bash` → এরপর `mycam`
-- আবার `install.sh` চালালে শুধু আপডেট হয় (নতুন কিছু ডাউনলোড হয় না)
-- সেভ করা টোকেন/URL দেখতে বা মুছতে: `opx-pop` → অপশন ৩ (ফাইলটা `~/.config/opx-pop/config.env`, স্রেফ নিজের ফোনে থাকে)
-- Cloudflare টোকেনে **Workers, D1, R2 — Edit** অনুমতি লাগবে, আর অ্যাকাউন্টে **R2 একবার চালু** থাকতে হবে
-- Android বিল্ডে প্রথমবার ১০–২০ মিনিট লাগতে পারে (Gradle নিজে নামে)
-
-> GitHub Actions দিয়ে রিলিজ করার আগের পদ্ধতিও আগের মতোই আছে — উপরের ধাপগুলো দেখুন।
-> Termux ছাড়া **Debian / Ubuntu / Arch Linux**-এও একই কমান্ড দিয়ে হবে — সিস্টেমটা
-> প্লাটফর্ম আলাদা করে লেখা, এখন শুধু Termux চালু আছে, Linux-এর জন্য প্যাকেজ অংশ যোগ হলেই চলবে।
-
-### Termux-এ হাতে করতে চাইলে
+Direct commands are available too:
 
 ```bash
-pkg install -y git curl unzip openjdk-21 android-sdk android-tools apksigner d8 zipalign nodejs-lts python jq
-mkdir -p ~/.gradle && echo "android.aapt2FromMavenOverride=$PREFIX/bin/aapt2" >> ~/.gradle/gradle.properties
-git clone https://github.com/OPX-Aminul/opx-pop.git ~/opx-pop
+opx-pop server     # console only
+opx-pop build      # worker deploy + APK build
+opx-pop config     # inspect/clear credentials
 ```
 
-শেষ লাইনটা জরুরি — Termux-এ Google-এর `aapt2` (x86_64) চলে না, Termux-এর নিজেরটা লাগে।
+Useful environment variables:
 
-## ফোল্ডার
-
-| ফোল্ডার | কী আছে |
+| Variable | Purpose |
 |---|---|
-| `android/` | নেটিভ Android অ্যাপ (Kotlin, CameraX) — সেকেন্ডারি ফোনে ইনস্টল হবে |
-| `worker/` | Cloudflare Worker API + D1 স্কিমা + লোকাল টেস্ট |
-| `web/` | অ্যাডমিন প্যানেল (স্ট্যাটিক HTML/CSS/JS — Pages/GitHub Pages-এ হোস্ট করার মতো) |
-| `OPXPop-1.0.apk` | তৈরি করা ইনস্টলযোগ্য APK |
+| `OPXPOP_CMD=myapp` | Install the command under a different name. |
+| `OPXPOP_PORT=9000` | Serve the console on another port. |
+| `OPXPOP_HOME=~/src/opx-pop` | Use a different checkout. |
+| `OPXPOP_SKIP_PKG=1` | Skip the package-install step (already installed). |
+
+The first APK build downloads Gradle and Android dependencies and takes roughly 10–20 minutes.
+Later builds are much faster.
 
 ---
 
-## ধাপ ১ — Cloudflare Worker চালু করা
+## Alternative: deploy with GitHub Actions
 
-আপনার নিজের Cloudflare অ্যাকাউন্টে (ফ্রি প্ল্যানেই হবে):
+If you prefer a browser-only flow, run the **Deploy & APK Release** workflow
+(*Actions → Deploy & APK Release → Run workflow*). Provide your Cloudflare account ID and
+API token, or store them once as repository secrets `CLOUDFLARE_ACCOUNT_ID` and
+`CLOUDFLARE_API_TOKEN`.
+
+The workflow:
+
+1. verifies the token and resolves the account,
+2. creates D1 `opxpop-db` and R2 `opxpop-media` if they do not exist,
+3. deploys the Worker `opxpop-api`,
+4. fetches a device token so the APK is ready out of the box,
+5. publishes the console to Cloudflare Pages as `opx-pop` (`https://opx-pop.pages.dev`),
+6. builds and signs `OPXPop.apk`,
+7. attaches the APK to the `latest` release (same tag every run, so the download link never changes).
+
+---
+
+## Manual setup
 
 ```bash
+# API
 cd worker
 npm install
-
-npx wrangler login                     # ব্রাউজারে Cloudflare লগইন
-
-npx wrangler d1 create opxpop-db      # আউটপুটে database_id আসবে
+npx wrangler login
+npx wrangler d1 create opxpop-db        # copy the database_id
 npx wrangler r2 bucket create opxpop-media
-```
-
-`wrangler.toml`-এ `database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"` লাইনটায়
-উপরের আসল `database_id` বসান। তারপর:
-
-```bash
+# put the id in wrangler.toml, then:
 npx wrangler deploy
+
+# Console
+# Option A: served by the Worker itself (wrangler.toml [assets] already points at ../web)
+# Option B: upload web/ to Cloudflare Pages or any static host, then set the Worker URL
+#           in the console's Settings field.
+
+# App
+cd ../android
+./gradlew :app:assembleRelease -Popx-pop.server="https://opxpop-api.<account>.workers.dev" \
+                               -Popx-pop.token="<device-token>"
 ```
 
-ডিপ্লয় শেষে একটা URL পাবেন, যেমন `https://opxpop-api.your-name.workers.dev`।
-এই URL-টাই পরে অ্যাপ ও প্যানেলে লাগবে।
+Tables are created automatically on the first API request (`ensureSchema`), so an empty D1
+database is fine. The device token is generated on demand by `POST /api/open/device-token`.
 
-> টেবিলগুলো প্রথম রিকোয়েস্টেই নিজে থেকে তৈরি হয়ে যায়। চাইলে
-> `npx wrangler d1 execute opxpop-db --remote --file=./schema.sql` দিয়েও বানানো যায়।
+---
 
-## ধাপ ২ — অ্যাডমিন প্যানেল
+## The admin console
 
-দুইভাবে করা যায়:
+The console is a single static page with no build step and no framework. It presents each
+phone as a phone: status bar, animated wallpaper, app icons, and a real app-like screen
+behind every icon.
 
-1. **সবচেয়ে সহজ:** `wrangler.toml`-এ `[assets]` সেকশনটা আছে, তাই Worker deploy
-   করলেই প্যানেল একই URL-এ পাওয়া যাবে — শুধু `https://opxpop-api.…workers.dev/`
-   খুলুন।
-2. **আলাদা হোস্টিং:** `web/` ফোল্ডারটা Cloudflare Pages বা GitHub Pages-এ আপলোড করুন।
-   প্যানেল খুলে **সার্ভার URL** ঘরে Worker-এর URL বসিয়ে দিন।
+- **Home** — every device with battery, network, media counts, online state, and a warning
+  if the device admin was turned off.
+- **Inside a phone** — 17 apps: Camera, Gallery, Recorder, Notifications, Key Log,
+  Wallpaper, Screen, Call Log, Contacts, SMS, Location, Clipboard, Apps, Files, Speak,
+  Vibrate, Volume.
+- **Everywhere** — Bengali UI, thumbnails only, `Escape` closes the lightbox, and the
+  layout collapses to a full-screen phone on small viewports.
 
-**কোনো পাসওয়ার্ড লাগে না** — লিংক খুললেই সোজা ড্যাশবোর্ড: ফোন অনলাইন কিনা, রিমোট ক্যাপচার
-বাটন, গ্যালারি, নোটিফিকেশন, সেটিংস। ওয়ার্কফ্লো চালালে প্যানেল নিজে থেকেই
-`https://opx-pop.pages.dev`-এ বসে যায় — প্রতিবার রান করলে ওই একই ঠিকানায় নতুন ভার্সন আপডেট হয়।
+To point the console at a Worker manually, open **Settings** in the console and paste the
+Worker URL, or edit `web/config.js`:
 
-## ধাপ ৩ — ফোনের অ্যাপ
-
-1. `OPXPop-1.0.apk` ফোনে কপি করে ইনস্টল করুন (Unknown sources অনুমতি দিতে হবে)।
-2. অ্যাপ খুললে পর্দায় শুধু **Thanks** লেখা দেখাবে — কোনো বাটন নেই (চোর খুললে সাধারণ অ্যাপ ভাববে)।
-   অ্যাপ নিজেই একটার পর একটা সব পারমিশন চায় (ক্যামেরা, মাইক, গ্যালারি, কন্টাক্ট, এসএমএস,
-   লোকেশন…)। প্রতিটা পারমিশন না দিলে **আরও ২ বার** (মোট ৩ বার) চায়, তারপর সেটা বাদ দিয়ে
-   বাকিগুলোতে যায় — পরে অ্যাপ আবার খুললে ফের ৩ বার চায়।
-3. পারমিশন শেষ হলে অ্যাপ নিজেই **সার্ভিস চালু** করে দেয়, আর একবার একে একে সিস্টেমের সেটিংস
-   খুলে বাকি অনুমতিগুলো নেয়: **নোটিফিকেশন অ্যাক্সেস → স্ক্রিনশট → সব ফাইল → ব্যাটারি সেভিং →
-   চুরি-সুরক্ষা (Activate)**। প্রতিটার জন্য ছোট টোস্ট দেখাবে।
-
-ওয়ার্কফ্লোর বানানো APK-তে সার্ভার URL ও ডিভাইস টোকেন আগেই বসানো থাকে — কিছু লিখতে হয় না।
-
-সেটআপ প্যানেল পরে দরকার হলে: **"Thanks" লেখার জায়গায় পাঁচবার চাপ দিন** — পুরো সেটআপ
-(বাটন, লগ, গ্যালারি সিঙ্ক) খুলে যাবে; আবার পাঁচবার চাপলে লুকিয়ে যাবে। চোর এই ট্যাপের কথা জানবে না।
-
-**দ্বিতীয়বার থেকে অ্যাপে কোনো ইউআই নেই** — খুললে ফাঁকা (স্বচ্ছ) পর্দা, শুধু যেটা পারমিশন বাকি
-আছে সেটার ডায়ালগ আসে; সব ঠিক থাকলে অ্যাপ নিজেই বন্ধ হয়ে যায়। ফাঁকা পর্দায় পাঁচবার চাপ
-দিলেও সেটআপ প্যানেল খোলে।
-
-**কারেন্ট গিয়ে আবার এলে** (ফোন বুট হলে) অ্যাপ নিজে থেকেই ব্যাকগ্রাউন্ডে চালু হয়ে যায় —
-`BOOT_COMPLETED` রিসিভার আগেই ছিল, APK আপডেটের পরও নিজে থেকেই আবার চালু হয়।
-
-ফোনটা চার্জারে দিয়ে ঘরের দিকে মুখ করে রাখুন। স্ক্রিন বন্ধ থাকলেও সার্ভিস চলবে,
-আর ফোন রিস্টার্ট হলেও (চেকবক্স চালু থাকলে) নিজে থেকেই আবার চালু হবে।
-
-## ভয়েস রেকর্ডিং
-
-প্যানেলে সেকেন্ড বেছে (১৫s – ৩০০s) **ভয়েস রেকর্ড** চাপলে ফোন ততক্ষণ MIC দিয়ে রেকর্ড করে
-AAC/M4A ফাইলে সোজা R2-তে পাঠায়। গ্যালারিতে 🎙️ কার্ডে সময়সহ দেখা যায়, ক্লিক করলে
-প্লেয়ার খুলে শোনা যায়, ডাউনলোডও করা যায় — গ্যালারির ফাইলের মতো অপেক্ষা করতে হয় না।
-
-## ব্যবহার
-
-- **ছবি:** "পেছনের/সামনের ক্যামেরায় ছবি" চাপুন → কয়েক সেকেন্ডে গ্যালারিতে চলে আসবে।
-- **ভিডিও:** সেকেন্ড বেছে "ভিডিও রেকর্ড" চাপুন।
-- **ভয়েস:** সেকেন্ড বেছে "ভয়েস রেকর্ড" চাপুন (১৫ সেকেন্ড থেকে ৫ মিনিট)।
-- প্রতিটি ফাইল সোজা R2-তে যায়, D1-এ শুধু মেটাডেটা থাকে। গ্যালারি থেকে ডাউনলোড/ডিলিট করা যায়।
-
-## কী লগ (Keylogger) — ফোনে লেখা ধরা
-
-অ্যাডমিন প্যানেলের **🔑 কী লগ** কার্ড খুলুন → **🔑 কী-লগ চালু করুন** চাপুন। ফোন
-থেকে যে কী লেখা হচ্ছে/পাঠানো হচ্ছে (ইনপুট, মেসেজ, পাসওয়ার্ড টাইপ করা) সংগ্রহ হয়ে
-প্যানেলের **কী লগ** স্ক্রিনে দেখা যায়:
-
-1. ফোনের সেটিংসে **Accessibility → OPX Pop** চালু রাখুন (স্ক্রিনশটের মতোই একবার
-   চালু করলেই নিজে থেকেই কাজ করে)।
-2. **কী-লগ চালু** করলে ফোনের `typeWindowContentChanged` অ্যাক্সেসিবিলিটি ইভেন্ট থেকে
-   টাইপ করা লেখাটা সংগ্রহ করে batch-এ করে সার্ভারে পাঠায়।
-3. সার্ভার D1-এ সংরক্ষণ করে অ্যাডমিন প্যানেলে লিস্টে দেখায় (একাধিক ফোনের জন্য
-   আলাদা ফোনের ভিত্তিতে)।
-4. **Sent-ভেরিফিকেশন:** সেন্ড বটন-এর মতো ক্লিক (যেমন WhatsApp-এ send/mic button) ডিটেক্ট
-   করে লেখাটা **Sent** হিসেবে চিহ্নিত হয় — অ্যাডমিন প্যানেলে 🟢 **Sent ·** দিয়ে highlight দেখায়।
-   WhatsApp-এর মতো app-এ successfully send হলে কে পাঠালো (notification sender-এ থেকে) তথ্যও
-   লিস্টে মিলে যায়।
-
-সাড়া দেওয়ার জন্য আবার একই বাটন চেপে **কী-লগ বন্ধ** করতে পারবেন। সার্ভার স্বয়ংক্রিয়ভাবে
-৭ দিনের বেশি পুরোনো কী-লগ মুছে যায়। লিস্টে খুঁজার জন্য সেই স্ক্রিনের নিচের খুঁজুন বক্স ব্যবহার করুন।
-
-> ⚠️ **গোপনীয়তা:** শুধু নিজের ফোন ও নিজের ঘরের সেকেন্ডারি ফোনের জন্য ব্যবহার করুন —
-> অন্যের গোপনীয়তায় ব্যবহার করবেন না।
-
-## প্রথমবার চালু হলে কী নিজে থেকেই হয়
-
-- **ডাটাবেসের সব টেবিল, কলাম ও ইনডেক্স** Worker নিজেই প্রথম `/api` রিকোয়েস্টে বানিয়ে নেয়
-  (`ensureSchema`)। ফাঁকা D1 দিলেও কিছু হাতে চালাতে হয় না — পুরোনো ডাটাবেসে নতুন কলামগুলোও
-  (যেমন `payload`, `device_id`, `source`) নিজে থেকে যোগ হয়।
-- **ডিভাইস টোকেন** না থাকলে `/api/open/device-token` নিজেই একটা বানিয়ে D1-তে রাখে, আর
-  ওয়ার্কফ্লো সেই টোকেন APK-তে বসিয়ে দেয়।
-- **Worker ডিপ্লয়ের আগে** ওয়ার্কফ্লো D1 ডাটাবেস (`opxpop-db`) আর R2 বাকেট (`opxpop-media`)
-  না থাকলে নিজেই তৈরি করে নেয়, তারপর `database_id` বসিয়ে ডিপ্লয় করে।
-
-কী লাগবে শুধু একবার: Cloudflare অ্যাকাউন্টে **R2 চালু** থাকা (ড্যাশবোর্ডে একবার R2 activate)
-এবং টোকেনে Workers + D1 + R2 + Pages-এর এডিট অনুমতি। ফ্রি প্ল্যানে ১০টা D1 পর্যন্ত হয়, এখানে ১টাই লাগে।
-
-## একাধিক ফোন (দরজা, জানালা, আরও)
-
-একই APK যত ইচ্ছে ফোনে ইনস্টল করুন — প্রতিটি ফোন প্রথমবার চালু হলে নিজের একটা আইডি বানিয়ে রাখে,
-তাই প্যানেলে আলাদা আলাদা দেখায়। হোম পেজে ফোনের তালিকা থাকে: নাম/মডেল, অনলাইন-অফলাইন,
-কত ছবি/ভিডিও/অডিও আর কত নোটিফিকেশন। যেকোনো ফোনে চাপ দিলে ভিতরে অ্যাপের মতো ষোলোটা আইকন:
-
-| আইকন | ভিতরে |
-|---|---|
-| 📷 ক্যামেরা | সামনের/পেছনের ছবি, ভিডিও — রেজাল্ট নিচেই আসে |
-| 🖼️ গ্যালারি | ওই ফোনের গ্যালারির থাম্বনেইল + নাম |
-| 🎙️ মাইক | ভয়েস রেকর্ড + আগের সব রেকর্ডিং শোনা |
-| 🔔 নোটিফিকেশন | ওই ফোনের শেষ ৫ দিনের নোটিফিকেশন, সার্চ ও মুছে ফেলা |
-| 🖼️ ওয়ালপেপার | ছবি আপলোড করে দূর থেকে ফোনের ওয়ালপেপার বদল |
-| 📱 স্ক্রিন | ফোনের পর্দার স্ক্রিনশট — ক্যামেরায় ছবি না উঠলেও পর্দা দেখা যায় |
-| 📞 কল লগ | ফোনে আসা-যাওয়া/মিসড কলের তালিকা, নাম-নম্বর-সময় |
-| 📇 কন্টাক্ট | ফোনে রাখা সব নাম-নম্বর, সার্চসহ |
-| 📳 ভাইব্রেট | ফোনটাকে জোরে কাঁপানো (ঘরে কেউ ঢুকলে সাড়া) |
-| 🗣️ কথা বলা | অডিও আপলোড করে ফোনে পুরো জোরে বাজানো |
-| 🔊 ভলিউম | ফোনের মিডিয়া ভলিউম দূর থেকে বাড়ানো/কমানো |
-| 💬 এসএমএস | ফোনে আসা এসএমএস — কে পাঠালো, কী লিখেছে, কখন |
-| 📍 লোকেশন | ফোনটা এখন কোথায় (দরজা না জানালা, তা নিশ্চিত হতে) |
-| 📋 ক্লিপবোর্ড | ফোনে শেষে যা কপি করা হয়েছে (ফোন নম্বর ইত্যাদি) |
-| 🔑 কী লগ | ফোনে লেখা হচ্ছে/পাঠানো হচ্ছে (ইনপুট/মেসেজ/পাসওয়ার্ড টাইপ করা) — কী, কে, কখন |
-| 🗂️ অ্যাপ লিস্ট | ফোনে কী কী অ্যাপ আছে — নাম আর প্যাকেজ |
-| 📁 ফাইল | ফোনের যেকোনো ফোল্ডার/ফাইল — ডকুমেন্ট, জিপ, লগ — দেখে নামানো যায় |
-
-**ওয়ালপেপার:** ভিতরের 🖼️ আইকনে ঢুকে ছবি বেছে "ওয়ালপেপার সেট করুন" চাপলেই ফোনের
-ওয়ালপেপার বদলে যায় — ফোন অনলাইনে থাকলে ৪–৫ সেকেন্ডে। ছবিটা R2-তে জমা থাকে, ১ দিন পর
-পুরোনো ওয়ালপেপার নিজে থেকেই মুছে যায়; এতে D1/R2-তে চাপ পড়ে না।
-
-**স্ক্রিনশট:** ভিতরের 📱 আইকনে ঢুকে "স্ক্রিনশট নিন" চাপলেই ওই ফোনের পর্দার ছবি
-প্যানেলে চলে আসে। অ্যাপের স্ক্রিনে তখন যা চলছে (যেমন দরজার ক্যামেরা অ্যাপ) সেটাই দেখা যায়।
-
-চালু করতে ফোনে **একবার**: অ্যাপের **স্ক্রিনশট চালু করুন** বাটন → Settings → Accessibility →
-**OPX Pop** চালু করুন। এরপর রিস্টার্টের পরেও নিজে থেকেই কাজ করে (প্রতি স্ক্রিনশটে
-কোনো অনুমতির ডায়ালগ লাগে না)। **Android 11 বা নতুন ভার্সন লাগবে।**
-
-**কল লগ / কন্টাক্ট:** ফোনের অ্যাপে **পারমিশন দিন** চেপে Contacts ও Call log অনুমতি দিন। এরপর
-প্যানেলে কল লগ বা কন্টাক্ট স্ক্রিনে "আপডেট" চাপলেই ফোনের তালিকা চলে আসে (কল লগ শেষ ৩০০টা,
-কন্টাক্ট ৩০০০টা পর্যন্ত) — তখনই নাম্বারে চাপ দিয়ে সোজা কল দেওয়া যায়।
-
-**ভাইব্রেট:** ভাইব্রেট স্ক্রিনে চাপ দিলেই ফোনটা কয়েক সেকেন্ড জোরে কাঁপে — ঘরে কেউ ঢুকে পড়লে
-বুঝবে বাড়ির লোক টের পেয়েছে।
-
-**এসএমএস:** ফোনে আসা শেষ ৩০০টা এসএমএস প্যানেলে দেখা যায় (নতুনগুলোতে "নতুন" ট্যাগ),
-সার্চ করা যায় — দূর থেকে নতুন অফার বা জরুরি খবর দেখে সিম বদলানোর সিদ্ধান্ত নেওয়া যায়।
-
-**লোকেশন:** ফোনের শেষ জানা জিপিএস/নেটওয়ার্ক লোকেশন — কো-অর্ডিনেট, আনুমানিক কত মিটার,
-আর এক চাপে গুগল ম্যাপে। কোন ফোনটা দরজার সামনে আর কোনটা জানালার সামনে, তা ভুল না হওয়ার জন্য।
-
-**ক্লিপবোর্ড:** ফোনে শেষে যা কপি করা হয়েছিল (নম্বর, লেখা) সেটা প্যানেলে দেখা যায়, এক চাপে কপিও করা যায়।
-⚠️ Android 10 বা নতুনে সিস্টেম ব্যাকগ্রাউন্ড অ্যাপকে কপি করা লেখা পড়তে দেয় না — তখন ফোনের পর্দা চালু
-রেখে OPX Pop অ্যাপ একবার খুললে সেটা ধরা পড়ে; পুরোনো Android-এ (৯ বা নিচে) সরাসরি কাজ করে।
-
-**অ্যাপ লিস্ট:** ফোনের ড্রয়ারে যেসব অ্যাপ আছে, নাম আর প্যাকেজসহ। প্যাকেজটা কপি করে
-মেইন ফোনের প্লে স্টোরে সার্চ করলেই ওই অ্যাপটা পাওয়া যায় — দরকারি অ্যাপ ঘরের ফোনে আছে কি না, দূর থেকেই বোঝা যায়।
-
-**ফাইল (ফাইল ম্যানেজার):** ফোনের ফোল্ডারে ঢুকে ভেতরের সব ফাইল দেখা যায় — নাম, সাইজ, কখন বদলেছে।
-যে ফাইলটা দরকার (ডকুমেন্ট, জিপ, অ্যাপের লগ, যেকোনো কিছু) সেটার পাশে **আনা** চাপলে ফোন সেটা
-সরাসরি R2-তে পাঠায়, তারপর প্যানেল থেকে ডাউনলোড করা যায়। ফাইল শুধু চাইলে-ই আনা হয়, তাই ডাটা খরচ কম।
-Android 11+ এ অন্য ফোল্ডার দেখতে একবার **📁 সব ফাইল অ্যাক্সেস দিন** বাটনে চাপতে হবে।
-
-**কথা বলা:** অডিও ফাইল (mp3/m4a/wav) বেছে "ফোনে চালান" চাপলে ওই ফোনে পুরো জোরে বাজে,
-শেষ হলে আগের ভলিউমেই ফিরে যায়। অডিওটা R2-তে জমা থাকে, ১ দিন পর নিজে থেকেই মুছে যায়।
-
-**ভলিউম:** স্লাইডার দিয়ে ০–১০০ সেট করে "ভলিউম সেট করুন" — কথা বলার আগে ১০০ করে নিলে
-সবচেয়ে ভালো শোনা যায়।
-
-কমান্ড শুধু ওই ফোনেই যায়, গ্যালারি/নোটিফিকেশনও ফোন অনুযায়ী আলাদা। নাম বদলাতে চাইলে
-ফোনের অ্যাপে **ফোনের নাম** ঘরে লিখুন; খালি রাখলে ফোনের মডেল নামই দেখাবে।
-
-## চুরি-সুরক্ষা — অ্যাপ ডিলিট ঠেকানো
-
-ফোন চুরি গেলে সবচেয়ে বড় ক্ষতি হলো চোর অ্যাপটা ডিলিট করে ফেলবে — তারপর আর কোনো খবর নেই।
-এর জন্য অ্যাপটা **ডিভাইস অ্যাডমিন** হিসেবে চালু করা যায়:
-
-1. অ্যাপে **🔒 চুরি-সুরক্ষা চালু করুন** চাপুন।
-2. সিস্টেমের পর্দায় **Activate / চালু করুন** দিন (কোনো পাসওয়ার্ড লাগে না)।
-3. শেষ — অ্যাপের স্ট্যাটাসে "🔒 চুরি-সুরক্ষা চালু (ডিলিট বন্ধ)" দেখাবে, প্যানেলের ফোন কার্ডেও।
-
-এরপর কী হয়:
-
-- **সাধারণভাবে আনইনস্টল করা যায় না।** কেউ অ্যাপ ডিলিট করতে গেলে সিস্টেম আটকে দেয়;
-  আগে Settings → Security → Device admin apps-এ গিয়ে অ্যাডমিন বন্ধ করতে হয়।
-- **অ্যাডমিন বন্ধ করার চেষ্টা করলেই প্যানেলে খবর:** হোয়াটসঅ্যাপ-স্টাইলে লাল ব্যানার
-  "⚠️ কেউ অ্যাডমিন বন্ধ করেছে" + ওই মুহূর্তের শেষ জানা লোকেশন। (কেউ সেটিংসে ঢুকে
-  অ্যাডমিন বন্ধ করলে সাথে সাথে সার্ভারে সংকেত যায়।)
-
-সৎ সীমা — যা কোনো অ্যাপই পারবে না:
-
-- **ফ্যাক্টরি রিসেট (Recovery mode থেকে)** করলে সব অ্যাপ, ছবি, সব মুছে যায় — অ্যাডমিনও না।
-- অ্যাপ **Force stop** করলে সার্ভিস থামে (তবে রিস্টার্ট বা চার্জ দিলে ফের চালু হয়)।
-- ফোনটা যদি একবার **ডিভাইস ওনার** হিসেবে সেট করা থাকে (ফ্যাক্টরি রিসেটের পর কম্পিউটার থেকে
-  একবার `adb shell dpm set-device-owner com.opxpop.app/.AdminReceiver`), তখন আনইনস্টল
-  একেবারে বন্ধ হয় — কোডে এটা সাপোর্ট করা আছে, সাধারণ ইনস্টলে নিজে থেকে কিছু হয় না।
-- আসল সুরক্ষা: ফোনে গুগল অ্যাকাউন্ট রাখুন ও **Find My Device** চালু রাখুন — চোর রিসেট করলেও
-  গুগল অ্যাকাউন্ট চাইবে (FRP)।
-
-## নোটিফিকেশন (দরজার মোশন সেন্সর)
-
-ফোনে যেসব নোটিফিকেশন আসে — বিশেষ করে দরজার মোশন সেন্সর অ্যাপের অ্যালার্ট — সেগুলো
-অ্যাপ নিজে থেকে সার্ভারে পাঠায়। প্যানেলের **নোটিফিকেশন** কার্ডে শেষ **৫ দিনের** সব
-নোটিফিকেশন দেখা যায়, আর প্রতি ৫ সেকেন্ডে লাইভ আপডেট হয় (নতুন গুলো সবুজ বর্ডারে)।
-
-চালু করতে ফোনে একবার:
-
-1. অ্যাপে **নোটিফিকেশন অ্যাক্সেস দিন** বাটন চাপুন।
-2. তালিকা থেকে **OPX Pop** চালু করুন (Settings → Notification access)।
-3. ব্যস — এরপর যত নোটিফিকেশন আসবে সব প্যানেলে জমা হবে।
-
-- ইন্টারনেট না থাকলে ফোনে ২০০টা পর্যন্ত জমা থাকে, পরে নিজেই পাঠিয়ে দেয়।
-- সার্ভারে ৫ দিনের পুরোনো নোটিফিকেশন স্বয়ংক্রিয়ভাবে মুছে যায়।
-- প্যানেল থেকে সার্চ (যেমন `Motion`, `Door`, `কেউ`) ও **সব মুছুন** করা যায়।
-- **কোন অ্যাপ থেকে আসছে সেটা জানার দরকার নেই** — ফোনে যা যা নোটিফিকেশন আসে (যেকোনো অ্যাপ,
-  যেকোনো সেন্সর), সবগুলোই প্যানেলে জমা হয়। অ্যাপের *ফিল্টার* ঘরটা ঐচ্ছিক: খালি রাখলে
-  সব নোটিফিকেশন ধরা হবে, কিছু লিখলে শুধু মিলে যাওয়াগুলো।
-
-## ফোনের নিজের গ্যালারি — থাম্বনেইল-ফার্স্ট (খুব কম ডাটা)
-
-ফোনের গ্যালারির **সব ছবি ও ভিডিও** (ক্যামেরা, WhatsApp, ডাউনলোড — যা-ই হোক) প্যানেলে
-আসে, কিন্তু **আসল ফাইলগুলো সার্ভারে জমা হয় না** — শুধু ছোট থাম্বনেইল (~১০–৩০ KB) যায়।
-
-1. অ্যাপে **“ফোনের গ্যালারি সিঙ্ক করুন”** চাপলে ফোন প্রতিটি ছবি/ভিডিওর ৪৮০px JPEG
-   থাম্বনেইল বানিয়ে পাঠায় (ভিডিওর জন্য ফ্রেম)। প্যানেলের গ্রিডে এটাই দেখায়, নিচে ফাইলের নাম।
-2. **কোনো ছবিতে ক্লিক করলে** প্যানেল ফোনকে বলে “এই ফাইলটা পাঠাও” → ফোন আসল ফাইলটা
-   আপলোড করে → প্রিভিউ খোলে। (ফোন অনলাইন না থাকলে “ফোন সাড়া দেয়নি” দেখাবে।)
-3. **প্রিভিউ বন্ধ করলে** (বা ডাউনলোডের ২০ সেকেন্ড পর) সার্ভার থেকে আসল ফাইলটা
-   **মুছে ফেলা হয়** — থাম্বনেইল আর নাম থেকে যায়, তাই গ্যালারি আগের মতোই দেখা যায়।
-   ভুলে ব্রাউজার বন্ধ করলেও **১ ঘণ্টা পর** নিজে থেকেই মুছে যায়।
-
-এতে ডাটাবেসে শুধু ছোট মেটাডেটা সারি আর R2-তে কয়েক KB থাম্বনেইল থাকে — পুরো গ্যালারি
-আপলোড করার খরচ/জায়গা/সময় তিনটাই বাঁচে। `নতুন ছবি এলে নিজে থেকেই পাঠাবে` দিলে প্রতি
-২ মিনিটে নতুন ফাইলগুলোর থাম্বনেইল যায়।
-
-## GitHub Actions দিয়ে এক ক্লিকে ডিপ্লয় + APK
-
-`.github/workflows/release.yml` ওয়ার্কফ্লো টা একসাথে কাজগুলো করে:
-
-1. Cloudflare টোকেন যাচাই + অ্যাকাউন্ট শনাক্ত
-2. D1 ডাটাবেস ও R2 বাকেট না থাকলে তৈরি, `wrangler.toml`-এ আসল `database_id` বসানো, Worker ডিপ্লয়
-3. ডিভাইস টোকেন নিশ্চিত করা
-4. অ্যাডমিন প্যানেল **Cloudflare Pages**-এ ডিপ্লয় — ঠিকানা সবসময় `https://opx-pop.pages.dev`
-5. সার্ভার URL + ডিভাইস টোকেন ভেতরে বসিয়ে সাইন করা APK বিল্ড
-6. **একই ট্যাগের** রিলিজে APK আপডেট (প্রতিবার নতুন রিলিজ নয়)
-
-### ব্যবহার
-
-1. এই রিপো GitHub-এ পুশ করুন।
-2. **Settings → Secrets and variables → Actions**-এ যোগ করুন (ঐচ্ছিক কিন্তু সুপারিশকৃত):
-   - `CLOUDFLARE_API_TOKEN` — D1:Edit, Workers Scripts:Edit, Workers R2 Storage:Edit,
-     Cloudflare Pages:Edit পারমিশন
-   - `CLOUDFLARE_ACCOUNT_ID`
-3. **Actions → Deploy & APK Release → Run workflow**. ইচ্ছে করলে account id / token সরাসরি
-   ইনপুটেও দেওয়া যায় (যেমন অন্য অ্যাকাউন্টে করতে চাইলে)।
-4. শেষে **Releases → `latest`**-এ `OPXPop.apk` পাবেন, আর সারসংক্ষেপে প্যানেলের ঠিকানা
-   (`https://opx-pop.pages.dev`) ও Worker URL দেখাবে। প্যানেলে পাসওয়ার্ড নেই, আর APK-তে
-   সব বসানো — ফোনে শুধু ইনস্টল করে পারমিশন দিলেই কাজ শুরু।
-
-> ⚠️ workflow input-এ দেওয়া টোকেন রান পেজে দৃশ্যমান হতে পারে। নিয়মিত অ্যাকাউন্টের জন্য
-> **secret** ব্যবহার করুন; বারবার অ্যাকাউন্ট বদলালে GitHub **Environments** বানিয়ে
-> প্রতি environment-এ আলাদা secret রাখুন। Vault-এর মতো কিছু নয় — এটা GitHub-এরই ফিচার।
-
-### একই APK আপডেট হিসেবে ইনস্টল হওয়ার শর্ত
-
-রিপোতে `android/keystore/opx-pop.jks` (পাসওয়ার্ড `opx-pop123`) রাখা আছে — প্রতিবার একই
-কী দিয়ে সাইন হয়, তাই পুরোনো ইনস্টল আনইনস্টল না করেই আপডেট হবে। **এই ফাইলটা কারও
-হাতে পড়লে সে আপনার নামে APK বানাতে পারবে** — রিপো প্রাইভেট রাখুন, অথবা পরে কীটা
-GitHub Secret-এ সরিয়ে নিন।
-
-## লাইভ গ্যালারি, মোশনে অটো ছবি ও ডাউনলোড
-
-- **মোশনে অটো ছবি:** দরজার সেন্সর/মোশন অ্যাপের নোটিফিকেশন এলেই OPX Pop অ্যাপ নিজেই
-  পেছনের ক্যামেরায় ছবি তুলে গ্যালারিতে পাঠায়। অ্যাপে *“মোশন/সেন্সর অ্যালার্টে নিজে ছবি তুলে
-  গ্যালারিতে রাখবে”* চালু করুন; চাইলে নির্দিষ্ট অ্যাপের নাম/শব্দ লিখে শুধু ওই সেন্সরের জন্য
-  সীমিত রাখুন। দুইটা ছবির মাঝে ৩০ সেকেন্ড কুলডাউন।
-- **লাইভ গ্যালারি:** প্যানেল ৮ সেকেন্ডে নিজেই নতুন ফাইল চেক করে; নতুনগুলো সবুজ বর্ডারসহ
-  উপরে ওঠে আর টোস্ট দেখায়। `মোশন` ট্যাগ থাকলে বোঝা যায় ছবিটা অ্যালার্ট থেকে উঠেছে।
-- **ডাউনলোড:** প্রতিটি টাইলের corner-এ ⬇ বাটন, লাইটবক্সে **ডাউনলোড** বাটন। সার্ভার ফাইলটা
-  সঠিক নাম/এক্সটেনশনে `attachment` হিসেবে পাঠায় (`?dl=1`)।
-
-### D1-তে চাপ কতটুকু?
-
-Cloudflare ফ্রি প্ল্যানে D1: দিনে ৫০ লাখ row read, ১ লাখ row write; R2: ১০ GB স্টোরেজ,
-মাসে ১০ লাখ Class B (read)। এই সিস্টেমে:
-
-| কাজ | খরচ |
-|---|---|
-| গ্যালারি লাইভ পোলিং | `?after=<last>` — নতুন কিছু না থাকলে **০ সারি** পড়া |
-| মোট কাউন্ট/স্টোরেজ | ১০ মিনিট ক্যাশ; আপলোড/ডিলিটে ক্যাশ বাতিল |
-| ছবি/ভিডিও দেখা | Worker → R2 (D1-এ ১ সারি) |
-| নোটিফিকেশন পোলিং | সার্চ/লিস্টে ইনডেক্সড `posted_at` |
-
-মানে দিনে ৫০০টা ছবি উঠলেও D1-এর ফ্রি লিমিটের অনেক নিচেই থাকবেন।
-
-> আরও চাইলে R2 বাকেটে **Public access / Custom domain** চালু করে ছবিগুলো সোজা
-> `pub-xxxx.r2.dev` থেকে সার্ভ করা যায় — তখন ডাউনলোডে Worker/D1 একদমই লাগে না, R2-এর
-> free egress-এ চলে। (সার্বজনীন হয়ে যায়, তাই টোকেন-সুরক্ষিত প্যানেলের বদলে শুধু দ্রুত
-> ডাউনলোডের জন্য ভালো।)
-
-## সীমাবদ্ধতা (সৎভাবে)
-
-- **লাইভ স্ট্রিমিং নেই** — চাওয়া মাত্র ছবি/ভিডিও/অডিও রেকর্ড হয়, টানা লাইভ ভিডিও নয়।
-- নোটিফিকেশন ধরতে ফোনে একবার **Notification access** দিতে হবে; না দিলে নোটিফিকেশন আসবে না
-  (বাকি সব ফিচার ঠিকই চলবে)।
-- গ্যালারির ফুল ছবি/ভিডিও দেখতে ফোনটাকে অনলাইন থাকতে হবে (ফাইল তখনই ফোন থেকে আসে)।
-- ফোনের গ্যালারি থেকে ডিলিট করলে সার্ভারের থাম্বনেইল/সারি থেকে যায় — প্যানেল থেকে আলাদা করে মুছতে হবে।
-- ফোনে **ইন্টারনেট + চার্জ** লাগবে। ফোন বন্ধ বা নেট বিচ্ছিন্ন হলে কিছু আসবে না।
-- কিছু ব্র্যান্ড (Xiaomi/Redmi/Poco, Oppo, Vivo, Realme, Samsung-এর কিছু মডেল) ব্যাকগ্রাউন্ড
-  সার্ভিস জোর করে বন্ধ করে। Settings → Battery → **No restrictions / Autostart** চালু করুন।
-- Android ১৪+ এ সার্ভিস চালু থাকলে নোটিফিকেশন সবসময় দেখা যাবে (এটা Android-এর নিয়ম)।
-- ফ্রি প্ল্যানে R2-তে ১০ GB স্টোরেজ; পুরোনো ফাইল গ্যালারি থেকে ডিলিট করলে জায়গা খালি হবে।
-- ফোনটা মোডে রাখলে (silent) শব্দ হবে না, তবে নোটিফিকেশন দেখা যাবে।
-
-## নিরাপত্তা (সহজ রাখার বদলে যা ছাড় দেওয়া হয়েছে)
-
-- **প্যানেলে পাসওয়ার্ড নেই** — লিংক জানলেই যে কেউ প্যানেল খুলতে পারবে, তাই কাউকে
-  প্যানেলের লিংকটা দেবেন না।
-- ফোনের অ্যাপ আগে থেকেই ডিভাইস টোকেন নিয়ে বানানো হয়, তাই APK যার হাতে পড়বে তার কাছে
-  টোকেন থাকে; APK রিলিজটা কারও সাথে শেয়ার করবেন না।
-- কিছু গোপনীয়তা ফিরিয়ে আনতে চাইলে `worker/wrangler.toml`-এ `OPEN_ACCESS = "1"` লাইনটা
-  মুছে দিন — তখন পুরোনো পাসওয়ার্ড-লগইন সিস্টেম (PBKDF2, ৩০ দিনের টোকেন) আবার চালু হবে।
-- নিজের ফোন, নিজের ঘর — অন্যের গোপনীয়তায় ব্যবহার করবেন না।
-
-## ডেভেলপমেন্ট
-
-```bash
-# Worker API টেস্ট (Node + node:sqlite, কোনো Cloudflare অ্যাকাউন্ট লাগে না)
-node worker/test/api.test.mjs
-
-# Worker লোকালি চালানো
-cd worker && npm run dev     # http://localhost:8787
-
-# APK আবার বানানো
-cd android && ./gradlew :app:assembleDebug
-# আউটপুট: android/app/build/outputs/apk/debug/app-debug.apk
+```js
+window.OPXPOP_API = 'https://opxpop-api.<account>.workers.dev';
 ```
 
-### API সংক্ষেপ
+---
 
-| Method | Path | Auth |
+## Security and privacy
+
+Read this part before exposing anything beyond your own network.
+
+**What protects your data**
+
+- **Your own infrastructure.** The Worker, D1 database and R2 bucket live in *your*
+  Cloudflare account. Nothing is sent to the project author or any analytics vendor.
+- **No inbound ports.** The phone only makes outbound polls, so there is no open port on
+  your home network and nothing to port-forward.
+- **Device token.** Every upload from the phone carries a token generated by the API, and
+  it is baked into the APK at build time (`-Popx-pop.token`). Rotate it with
+  `POST /api/admin/device-token/rotate` and rebuild the APK if it ever leaks.
+- **Unpredictable media URLs.** Files are stored under UUID keys; there is no directory
+  listing endpoint for R2 content.
+- **Retention by default.** Notifications older than 5 days and key-log entries older than
+  7 days are pruned; full-size gallery originals are deleted from R2 as soon as the console
+  releases them.
+- **Least privilege for the token.** The Cloudflare API token only needs Workers, D1 and R2
+  edit permission, and it stays on your phone (`~/.config/opx-pop`, mode 600) or in
+  repository secrets.
+
+**What it does not do**
+
+- **It is not end-to-end encrypted.** Media and metadata are readable by anyone who has
+  access to your Cloudflare account, and the console itself has no login by default
+  (`OPEN_ACCESS=1` in `wrangler.toml`).
+- **Anyone with the console URL can control the phone** while `OPEN_ACCESS=1`. Keep the URL
+  private, or set `OPEN_ACCESS=0` and add a password from the console's settings screen, or
+  restrict origins with `ADMIN_ORIGINS`.
+- **Android permissions are broad by design** (contacts, SMS, call log, location, all files,
+  accessibility). Grant them only on a phone you own and only for your own home.
+
+**Recommended hardening**
+
+1. Set a console password (disable `OPEN_ACCESS`) before using it over the open internet.
+2. Restrict `ADMIN_ORIGINS` to your console's exact origin.
+3. Rotate the device token if the APK is shared or lost.
+4. Keep Cloudflare account access behind 2FA.
+5. Prefer the console over HTTPS (Pages/Workers give you that automatically).
+
+**Ethical use.** OPX Pop is for monitoring **your own** home and **your own** devices. Do not
+use it on someone else's phone or in a space where people have a reasonable expectation of
+privacy. Recording people without consent is illegal in most countries, and the key-log
+feature can capture passwords — treat the data it collects as sensitive evidence and delete
+it when you no longer need it.
+
+---
+
+## Data model and retention
+
+| Store | Contents | Notes |
 |---|---|---|
-| GET | `/api/health` | — |
-| POST | `/api/setup` | — (একবারই) |
-| POST | `/api/login` | — (OPEN_ACCESS বন্ধ থাকলে) |
-| GET/POST | `/api/open/device-token` | — (শুধু খোলা মোডে) |
-| GET | `/api/admin/devices` | Admin (ফোনের তালিকা, অনলাইন/অফলাইন) |
-| GET | `/api/admin/overview` | Admin (খোলা মোডে লাগে না) |
-| GET | `/api/media?device=&kind=&limit=&before=&after=` | Admin |
-| GET/DELETE | `/api/media/:id` | Admin (`?t=<token>`-ও চলে) |
-| POST | `/api/commands` | Admin |
-| POST | `/api/admin/device-token/rotate` | Admin |
-| POST | `/api/admin/password` | Admin |
-| POST | `/api/device/heartbeat` | Device |
-| GET | `/api/device/command` | Device |
-| POST | `/api/device/command/:id/complete` | Device |
-| POST | `/api/device/media?kind=&duration=&camera=` | Device |
-| POST | `/api/device/notifications` | Device |
-| POST | `/api/device/keys` | Device (batch of typed texts) |
-| GET/DELETE | `/api/notifications?q=&limit=&days=` | Admin |
-| GET | `/api/keys?device=&limit=&before=&after=&q=` | Admin |
+| **D1 `devices`** | id, label, model info, battery/network, last seen, admin state | One row per installed phone. |
+| **D1 `media`** | id, kind, mime, size, duration, camera, source, `thumb_key`, `r2_key`, `file_status` | Metadata only; bytes live in R2. |
+| **D1 `commands`** | type, camera, duration, payload, status, timestamps | One row per command; typed queue with priorities. |
+| **D1 `notifications`** | app, title, body, posted time | Pruned after 5 days. |
+| **D1 `keys`** | app, typed text, `sent` flag, time | Pruned after 7 days. |
+| **D1 `settings`** | device token, admin hash, session secret | Key/value. |
+| **R2** | `thumbs/…`, `media/…`, `directory/<device>.json`, `files/<device>/listing.json` | Thumbnails stay; originals are fetched on demand and released. |
+
+Command lifecycle: `pending → running → done | failed | cancelled`. The phone poll marks a
+command `running`; anything still running after 12 minutes is marked `failed` (timeout).
+
+---
+
+## API reference
+
+All routes are served by the Worker. Admin routes require access per `OPEN_ACCESS` /
+`ADMIN_ORIGINS`; device routes authenticate with the device token.
+
+| Method | Route | Purpose |
+|---|---|---|
+| `GET` | `/api/admin/devices` | Device list with counts (edge-cached for a few seconds). |
+| `GET` | `/api/admin/overview` | Storage totals and pending command count. |
+| `POST` | `/api/admin/device-token/rotate` | New device token. |
+| `GET/POST` | `/api/commands` | List commands / enqueue one. |
+| `GET` | `/api/media` | Media list (`kind`, `device`, `before`, `after`, `limit`). |
+| `GET` | `/api/media/:id` | Full file (409 until the phone has uploaded it). |
+| `GET` | `/api/media/:id/thumb` | Thumbnail (cacheable). |
+| `POST` | `/api/media/:id/fetch` | Ask the phone for the original. |
+| `POST` | `/api/media/:id/release` | Drop the original from R2 again. |
+| `GET` | `/api/directory` | Contacts, calls, SMS, location, apps, clipboard. |
+| `GET` | `/api/files` | Stored file listing for a device. |
+| `GET` | `/api/notifications`, `/api/keys` | Notification and key-log feeds. |
+| `POST` | `/api/wallpaper`, `/api/speak` | Upload an image or audio for the device. |
+| `GET` | `/api/device/command` | Phone polls for the next command. |
+| `POST` | `/api/device/command/:id/complete` | Phone reports the result. |
+| `POST` | `/api/device/media`, `/api/device/media/thumb` | Media and thumbnail uploads. |
+| `POST` | `/api/device/directory`, `/api/device/notifications`, `/api/device/keys` | Bulk device data. |
+| `POST` | `/api/open/device-token` | Issue/lookup the device token (used at build time). |
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Console shows no devices | Install the APK, open the app once, and grant permissions; the phone registers on its first poll. |
+| Commands stay "waiting" | The phone is offline, or the foreground service was killed. Reopen the app; check battery optimisation is disabled. |
+| Photos never arrive | Camera permission denied, or another app is holding the camera. Translating "screen" screenshots still work. |
+| Gallery is empty | Tap the sync icon in the Gallery app bar; thumbnails are uploaded in batches. |
+| `Unauthorized` from the API | `OPEN_ACCESS` is off and the session expired — sign in again from the console. |
+| APK build fails in Termux | Run `opx-pop` again and read the first error; usually a missing package (`pkg install openjdk-21 android-sdk`) or a token without D1/R2 permission. |
+| Worker deploy fails on R2 | Activate R2 once in the Cloudflare dashboard. |
+| Panel loads but shows nothing | Wrong Worker URL in `web/config.js`, or the Worker is on a different account. |
+
+---
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `android/` | Native Android app (Kotlin, CameraX) installed on the monitored phone. |
+| `worker/` | Cloudflare Worker API, D1 schema, migrations, tests. |
+| `web/` | Admin console — static HTML/CSS/JS, no build step. |
+| `cli/opx-pop` | Interactive terminal front-end (server + build). |
+| `install.sh` | One-line Termux installer. |
+| `tools/` | Launcher icon generator and local mock server. |
+| `.github/workflows/release.yml` | Deploy Worker + Pages and publish the APK. |
+| `OPXPop-1.0.apk` | A previously built, installable APK. |
+
+---
+
+## Roadmap
+
+- **Linux hosts** — the installer is already split per platform (`termux`, `debian`, `arch`);
+  Debian/Ubuntu and Arch packaging is next, reusing the same `opx-pop` command.
+- **Full English console** — the app and repository are in English; the console UI is
+  currently Bengali for its primary user and can be localised.
+- **Per-device console passwords** and signed share links.
+
+---
+
+## Disclaimer
+
+OPX Pop is a monitoring tool for devices you own. You are responsible for how you use it:
+follow the laws of your country, respect other people's privacy, and secure your Cloudflare
+account and console URL. The authors take no responsibility for misuse.

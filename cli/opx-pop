@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# opx-pop — OPX Pop টার্মিনাল কন্ট্রোল
+# opx-pop — OPX Pop terminal front-end
 #
-#   opx-pop            → মেনু (সার্ভার / অ্যাপ বিল্ড)
-#   opx-pop server     → সোজা প্যানেল চালু
-#   opx-pop build      → সোজা APK বিল্ড
-#   opx-pop config     → সেভ করা টোকেন/URL দেখা ও মুছে ফেলা
+#   opx-pop            → menu (console / build)
+#   opx-pop server     → serve the admin console
+#   opx-pop build      → deploy the Worker and build the APK
+#   opx-pop config     → show or erase saved credentials
 #
-# রিপো কোথায়: OPXPOP_HOME (ডিফল্ট ~/opx-pop)
+# Checkout location: OPXPOP_HOME (default ~/opx-pop)
 
 set -u
 
@@ -23,7 +23,7 @@ die()  { printf '%s✘%s %s\n' "$c_r" "$c_o" "$*"; exit 1; }
 head_() { printf '\n%s%s%s\n' "$c_b" "$*" "$c_o"; }
 hr()   { printf '%s\n' "────────────────────────────────────────────"; }
 
-# ── প্লাটফর্ম ─────────────────────────────────────────────────────────────
+# ── Platform ────────────────────────────────────────────────────────────────
 PLATFORM=unknown
 if [ -n "${TERMUX_VERSION:-}" ] || [ -d /data/data/com.termux/files/usr ]; then
   PLATFORM=termux
@@ -35,7 +35,7 @@ fi
 
 need_cmd() { command -v "$1" >/dev/null 2>&1; }
 
-# ── সেভ করা কনফিগ ───────────────────────────────────────────────────────────
+# ── Saved credentials ───────────────────────────────────────────────────────
 CFG_TOKEN=""; CFG_ACCOUNT=""; CFG_WORKER=""
 
 load_conf() {
@@ -54,7 +54,7 @@ save_conf() {
   umask_old=$(umask)
   umask 077
   {
-    echo "# opx-pop — শুধু এই ফোনে রাখা, গিটে যায় না"
+    echo "# opx-pop — kept on this device only, never committed"
     echo "CF_API_TOKEN=\"${CFG_TOKEN}\""
     echo "CF_ACCOUNT_ID=\"${CFG_ACCOUNT}\""
     echo "WORKER_URL=\"${CFG_WORKER}\""
@@ -63,8 +63,8 @@ save_conf() {
   chmod 600 "$CONF" 2>/dev/null || true
 }
 
-# ── ইনপুট ─────────────────────────────────────────────────────────────────
-ask() { # ask "প্রশ্ন" "ডিফল্ট"
+# ── Input ───────────────────────────────────────────────────────────────────
+ask() { # ask "question" "default"
   local q="$1" def="${2:-}" ans=""
   if [ -n "$def" ]; then
     printf '%s [%s]: ' "$q" "$def"
@@ -75,7 +75,7 @@ ask() { # ask "প্রশ্ন" "ডিফল্ট"
   printf '%s' "${ans:-$def}"
 }
 
-ask_secret() { # স্ক্রিনে দেখা যাবে না
+ask_secret() { # hidden input
   local q="$1" ans=""
   printf '%s' "$q"
   stty -echo 2>/dev/null || true
@@ -85,7 +85,7 @@ ask_secret() { # স্ক্রিনে দেখা যাবে না
   printf '%s' "$ans"
 }
 
-# ── Cloudflare helpers ─────────────────────────────────────────────────────
+# ── Cloudflare helpers ──────────────────────────────────────────────────────
 cf_verify_token() { # $1 = token → active / invalid
   local token="$1" body
   body=$(curl -s -m 25 -H "Authorization: Bearer $token" \
@@ -105,16 +105,16 @@ cf_account_name() { # $1 = token, $2 = account
     | jq -r '.result.name // "unknown"' 2>/dev/null || true
 }
 
-ask_cloudflare() { # টোকেন/অ্যাকাউন্ট না থাকলে চায়, যাচাই করে, সেভ করে
+ask_cloudflare() { # prompt for credentials if missing, verify, persist
   if [ -z "$CFG_TOKEN" ]; then
-    say "${c_d}Cloudflare API Token লাগবে (My Profile → API Tokens → Create Token,"
-    say "অনুমতি: Workers, D1, R2 — Edit)। লেখা স্ক্রিনে দেখা যাবে না।${c_o}"
+    say "${c_d}A Cloudflare API token is required (My Profile → API Tokens → Create Token,"
+    say "permissions: Workers, D1, R2 — Edit). Input is hidden.${c_o}"
     CFG_TOKEN=$(ask_secret "API Token: ")
   fi
-  [ -n "$CFG_TOKEN" ] || die "টোকেন ছাড়া বিল্ড হবে না"
+  [ -n "$CFG_TOKEN" ] || die "A token is required to build"
   CFG_TOKEN=$(printf '%s' "$CFG_TOKEN" | tr -d '[:space:]')
 
-  printf 'টোকেন যাচাই হচ্ছে… '
+  printf 'Verifying token… '
   local status=invalid i
   for i in 1 2 3; do
     status=$(cf_verify_token "$CFG_TOKEN")
@@ -122,19 +122,19 @@ ask_cloudflare() { # টোকেন/অ্যাকাউন্ট না থ�
     sleep 3
   done
   if [ "$status" != "active" ]; then
-    warn "টোকেন কাজ করছে না ($status)"
+    warn "Token is not active ($status)"
     CFG_TOKEN=""
     save_conf
-    die "টোকেন ঠিক করে আবার চালান"
+    die "Fix the token and run again"
   fi
-  ok "টোকেন ঠিক আছে"
+  ok "Token is valid"
 
   if [ -z "$CFG_ACCOUNT" ]; then
-    say "${c_d}Account ID ড্যাশবোর্ডে পাবেন (Workers → Overview → Account ID)। খালি রাখলে নিজেই খুঁজে নেবে।${c_o}"
-    CFG_ACCOUNT=$(ask "Account ID (খালি = অটো)" "")
+    say "${c_d}The Account ID is in the dashboard (Workers → Overview → Account ID). Leave empty to auto-detect.${c_o}"
+    CFG_ACCOUNT=$(ask "Account ID (empty = auto)" "")
   fi
   if [ -z "$CFG_ACCOUNT" ]; then
-    printf 'অ্যাকাউন্ট খোঁজা হচ্ছে… '
+    printf 'Looking up the account… '
     for i in 1 2 3; do
       CFG_ACCOUNT=$(cf_first_account "$CFG_TOKEN")
       [ -n "$CFG_ACCOUNT" ] && break
@@ -142,57 +142,57 @@ ask_cloudflare() { # টোকেন/অ্যাকাউন্ট না থ�
     done
   fi
   CFG_ACCOUNT=$(printf '%s' "$CFG_ACCOUNT" | tr -d '[:space:]')
-  [ -n "$CFG_ACCOUNT" ] || die "Account ID পাওয়া যায়নি — ড্যাশবোর্ড থেকে কপি করে দিন"
+  [ -n "$CFG_ACCOUNT" ] || die "Account ID not found — copy it from the dashboard"
 
-  say "অ্যাকাউন্ট: $(cf_account_name "$CFG_TOKEN" "$CFG_ACCOUNT") ($CFG_ACCOUNT)"
+  say "Account: $(cf_account_name "$CFG_TOKEN" "$CFG_ACCOUNT") ($CFG_ACCOUNT)"
   save_conf
 }
 
-# ── Worker ডিপ্লয় ────────────────────────────────────────────────────────
+# ── Worker deploy ───────────────────────────────────────────────────────────
 deploy_worker() {
-  need_cmd npx || die "Node/npm নেই — pkg install nodejs-lts দিন"
-  [ -f "$REPO/worker/wrangler.toml" ] || die "worker/ পাওয়া যায়নি — $REPO দেখুন"
+  need_cmd npx || die "Node/npm missing — run: pkg install nodejs-lts"
+  [ -f "$REPO/worker/wrangler.toml" ] || die "worker/ not found — check $REPO"
 
   local w="$REPO/worker"
-  cd "$w" || die "worker ফোল্ডারে ঢোকা গেল না"
+  cd "$w" || die "Cannot enter the worker directory"
 
-  head_ "Worker + D1 + R2 সেটআপ"
+  head_ "Worker + D1 + R2"
   if [ ! -d node_modules ]; then
-    say "wrangler নামানো হচ্ছে (একবারই, কয়েক মিনিট লাগতে পারে)…"
-    npm ci --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-fund >/dev/null 2>&1 || die "npm install ব্যর্থ"
+    say "Installing wrangler (one time, may take a few minutes)…"
+    npm ci --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-fund >/dev/null 2>&1 || die "npm install failed"
   fi
 
   export CLOUDFLARE_API_TOKEN="$CFG_TOKEN"
   export CLOUDFLARE_ACCOUNT_ID="$CFG_ACCOUNT"
   export WRANGLER_SEND_METRICS=false
 
-  printf 'D1 ডাটাবেস চেক… '
+  printf 'Checking the D1 database… '
   local db_id
   db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="opxpop-db") | .uuid' | head -1 || true)
   if [ -z "$db_id" ] || [ "$db_id" = "null" ]; then
-    echo "তৈরি হচ্ছে…"
+    echo "creating…"
     npx wrangler d1 create opxpop-db >/dev/null 2>&1 || true
     db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="opxpop-db") | .uuid' | head -1 || true)
   fi
-  [ -n "$db_id" ] && [ "$db_id" != "null" ] || die "D1 তৈরি হয়নি — টোকেনে D1 Edit অনুমতি আছে?"
+  [ -n "$db_id" ] && [ "$db_id" != "null" ] || die "D1 could not be created — does the token have D1 edit permission?"
   ok "D1: $db_id"
   sed -i "s|^database_id = .*|database_id = \"$db_id\"|" wrangler.toml
 
-  printf 'R2 বাকেট চেক… '
-  if npx wrangler r2 bucket create opxpop-media >/dev/null 2>&1; then ok "তৈরি হলো"; else ok "আগেই আছে"; fi
+  printf 'Checking the R2 bucket… '
+  if npx wrangler r2 bucket create opxpop-media >/dev/null 2>&1; then ok "created"; else ok "already exists"; fi
 
-  head_ "Worker ডিপ্লয়"
+  head_ "Deploying the Worker"
   local log; log=$(mktemp)
-  npx wrangler deploy 2>&1 | tee "$log" || die "ডিপ্লয় ব্যর্থ — উপরের লেখাটা দেখুন (R2 চালু আছে তো?)"
+  npx wrangler deploy 2>&1 | tee "$log" || die "Deploy failed — read the output above (is R2 activated?)"
 
   CFG_WORKER=$(grep -oE 'https://[a-zA-Z0-9._-]+\.workers\.dev' "$log" | head -1 || true)
   rm -f "$log"
-  [ -n "$CFG_WORKER" ] || die "ডিপ্লয়ের URL পাওয়া যায়নি"
+  [ -n "$CFG_WORKER" ] || die "Worker URL not found in the deploy output"
   save_conf
   ok "Worker: $CFG_WORKER"
 }
 
-# ── Android টুলচেইন ───────────────────────────────────────────────────────
+# ── Android toolchain ───────────────────────────────────────────────────────
 setup_android_env() {
   if [ "$PLATFORM" = "termux" ]; then
     export ANDROID_HOME="${ANDROID_HOME:-$PREFIX/opt/android-sdk}"
@@ -205,7 +205,7 @@ setup_android_env() {
     bt=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
     [ -n "$bt" ] && export PATH="$bt:$ANDROID_HOME/platform-tools:$PATH"
 
-    # Termux-এ Google-এর aapt2 (x86_64) চলে না — Termux-এর নিজেরটা ব্যবহার করতে হয়
+    # Google's aapt2 is x86_64 and cannot run on Termux — use the native build.
     if need_cmd aapt2; then
       local gp="$HOME/.gradle/gradle.properties"
       mkdir -p "$HOME/.gradle"
@@ -215,10 +215,10 @@ setup_android_env() {
     fi
   fi
 
-  need_cmd java || die "Java নেই — pkg install openjdk-21"
-  [ -d "${ANDROID_HOME:-}" ] || die "Android SDK নেই — pkg install android-sdk"
+  need_cmd java || die "Java missing — run: pkg install openjdk-21"
+  [ -d "${ANDROID_HOME:-}" ] || die "Android SDK missing — run: pkg install android-sdk"
 
-  # অ্যাপটা compileSdk 34-এ বানানো — প্লাটফর্ম ফাইলটা না থাকলে নামিয়ে নিই
+  # The app compiles against API 34; fetch the platform if it is not installed yet.
   if [ ! -d "$ANDROID_HOME/platforms/android-34" ]; then
     local sm=""
     for c in "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
@@ -227,34 +227,34 @@ setup_android_env() {
     done
     [ -n "$sm" ] || sm=$(command -v sdkmanager 2>/dev/null || true)
     if [ -n "$sm" ]; then
-      say "Android 34 প্লাটফর্ম নামানো হচ্ছে (একবারই)…"
+      say "Fetching the Android 34 platform (one time)…"
       yes | "$sm" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
       yes | "$sm" --sdk_root="$ANDROID_HOME" "platforms;android-34" >/dev/null 2>&1 \
-        || warn "প্লাটফর্ম নামানো যায়নি — Gradle নিজেই চেষ্টা করবে"
+        || warn "Platform download failed — Gradle will try on its own"
     fi
   fi
 }
 
-# ── ১) সার্ভার / প্যানেল ───────────────────────────────────────────────────
+# ── 1) Console ──────────────────────────────────────────────────────────────
 run_server() {
-  head_ "প্যানেল চালু হচ্ছে"
+  head_ "Starting the admin console"
 
-  [ -f "$REPO/web/index.html" ] || die "web/ পাওয়া যায়নি — $REPO দেখুন"
-  need_cmd python3 || need_cmd python || die "Python নেই — pkg install python"
+  [ -f "$REPO/web/index.html" ] || die "web/ not found — check $REPO"
+  need_cmd python3 || need_cmd python || die "Python missing — run: pkg install python"
 
   if [ -z "$CFG_WORKER" ]; then
-    say "প্যানেলটা Worker API-র সাথে কথা বলে। URL-টা দিন"
-    say "${c_d}(যেটা বিল্ডের সময় পেয়েছিলেন — https://opxpop-api.…..workers.dev)${c_o}"
+    say "The console talks to the Worker API. Enter its URL"
+    say "${c_d}(the one you got while building — https://opxpop-api.….workers.dev)${c_o}"
     CFG_WORKER=$(ask "Worker URL" "")
     CFG_WORKER=$(printf '%s' "$CFG_WORKER" | tr -d '[:space:]')
-    [ -n "$CFG_WORKER" ] || die "Worker URL ছাড়া প্যানেল চলবে না"
+    [ -n "$CFG_WORKER" ] || die "The console cannot run without a Worker URL"
     save_conf
   fi
 
-  # রিপো অপরিবর্তিত রেখে আলাদা কপি সার্ভ করা হয়
+  # Serve a copy so the checkout stays untouched.
   local site="$CONF_DIR/panel"
   rm -rf "$site"; mkdir -p "$site"
-  cp "$REPO"/web/*.html "$REPO"/web/*.css "$REPO"/web/*.js "$site"/ 2>/dev/null || die "web ফাইল কপি হয়নি"
+  cp "$REPO"/web/*.html "$REPO"/web/*.css "$REPO"/web/*.js "$site"/ 2>/dev/null || die "Could not copy the console files"
   printf 'window.OPXPOP_API = "%s";\n' "$CFG_WORKER" > "$site/config.js"
 
   local lan=""
@@ -264,9 +264,9 @@ run_server() {
 
   say ""
   ok "API: $CFG_WORKER"
-  say "এই ফোনে:   ${c_b}http://127.0.0.1:$PORT${c_o}"
-  [ -n "$lan" ] && say "একই ওয়াইফাইয়ে অন্য ডিভাইসে: ${c_b}http://$lan:$PORT${c_o}"
-  say "${c_d}বন্ধ করতে Ctrl+C${c_o}"
+  say "On this device:  ${c_b}http://127.0.0.1:$PORT${c_o}"
+  [ -n "$lan" ] && say "On the same Wi-Fi: ${c_b}http://$lan:$PORT${c_o}"
+  say "${c_d}Press Ctrl+C to stop${c_o}"
   say ""
 
   ( sleep 2; termux-open-url "http://127.0.0.1:$PORT" >/dev/null 2>&1 || true ) &
@@ -277,72 +277,72 @@ run_server() {
   fi
 }
 
-# ── ২) অ্যাপ বিল্ড ────────────────────────────────────────────────────────
+# ── 2) APK build ────────────────────────────────────────────────────────────
 run_build() {
-  head_ "অ্যাপ (APK) বিল্ড"
-  say "${c_d}দরকার: Cloudflare API Token + Account ID। টোকেন একবার দিলে সেভ থাকবে।${c_o}"
+  head_ "Building the APK"
+  say "${c_d}Needs: a Cloudflare API token and Account ID. The token is saved after the first run.${c_o}"
 
   ask_cloudflare
   deploy_worker
 
   say ""
-  printf 'ডিভাইস টোকেন আনা হচ্ছে… '
+  printf 'Fetching the device token… '
   local dev
   dev=$(curl -fsS -X POST "$CFG_WORKER/api/open/device-token" 2>/dev/null | jq -r '.deviceToken // empty' 2>/dev/null || true)
-  [ -n "$dev" ] || die "ডিভাইস টোকেন পাওয়া যায়নি — Worker ঠিকমতো ডিপ্লয় হয়েছে?"
-  ok "পাওয়া গেছে"
+  [ -n "$dev" ] || die "Device token not returned — did the Worker deploy correctly?"
+  ok "got it"
 
   setup_android_env
 
-  head_ "APK বানানো হচ্ছে (প্রথমবার ১০–২০ মিনিট লাগতে পারে)"
-  cd "$REPO/android" || die "android/ পাওয়া যায়নি"
+  head_ "Compiling the APK (10–20 minutes on the first run)"
+  cd "$REPO/android" || die "android/ not found"
   chmod +x gradlew 2>/dev/null || true
   ./gradlew :app:assembleRelease --no-daemon --console=plain \
     -Popx-pop.server="$CFG_WORKER" \
-    -Popx-pop.token="$dev" || die "বিল্ড ব্যর্থ — উপরের এরর দেখুন"
+    -Popx-pop.token="$dev" || die "Build failed — read the error above"
 
   local apk="app/build/outputs/apk/release/app-release.apk"
-  [ -f "$apk" ] || die "APK তৈরি হয়নি"
-  cp "$apk" "$HOME/OPXPop.apk" || die "APK কপি হয়নি"
+  [ -f "$apk" ] || die "APK was not produced"
+  cp "$apk" "$HOME/OPXPop.apk" || die "Could not copy the APK"
 
   say ""
-  ok "তৈরি: ${c_b}$HOME/OPXPop.apk${c_o}"
-  say "সার্ভার: $CFG_WORKER"
+  ok "Built: ${c_b}$HOME/OPXPop.apk${c_o}"
+  say "Server: $CFG_WORKER"
   if need_cmd termux-open; then
     local yes
-    yes=$(ask "এখনই ইনস্টল করতে চান? (y/n)" "y")
+    yes=$(ask "Install it now? (y/n)" "y")
     [ "$yes" = "y" ] && termux-open "$HOME/OPXPop.apk" >/dev/null 2>&1 || true
   fi
-  say "${c_d}ফাইলেরা File Manager → Home-এ পাবেন।${c_o}"
+  say "${c_d}You can also find it in File Manager → Home.${c_o}"
 }
 
-# ── কনফিগ ─────────────────────────────────────────────────────────────────
+# ── Config ──────────────────────────────────────────────────────────────────
 show_config() {
-  head_ "সেভ করা তথ্য"
-  say "কনফিগ ফাইল : $CONF"
+  head_ "Saved credentials"
+  say "Config file : $CONF"
   say "Worker URL  : ${CFG_WORKER:-—}"
   say "Account ID  : ${CFG_ACCOUNT:-—}"
-  if [ -n "$CFG_TOKEN" ]; then say "API Token   : ${c_d}সেভ আছে (দেখানো হচ্ছে না)${c_o}"; else say "API Token   : —"; fi
+  if [ -n "$CFG_TOKEN" ]; then say "API Token   : ${c_d}saved (not shown)${c_o}"; else say "API Token   : —"; fi
   say ""
-  local a; a=$(ask "সব মুছে ফেলবেন? (y/n)" "n")
+  local a; a=$(ask "Erase everything? (y/n)" "n")
   if [ "$a" = "y" ]; then
     rm -f "$CONF"
-    ok "মুছে ফেলা হয়েছে"
+    ok "Erased"
   fi
 }
 
-# ── মেনু ──────────────────────────────────────────────────────────────────
+# ── Menu ────────────────────────────────────────────────────────────────────
 menu() {
   while true; do
     say ""
-    say "${c_b}OPX Pop${c_o} ${c_d}— কী করতে চান?${c_o}"
+    say "${c_b}OPX Pop${c_o} ${c_d}— home security console${c_o}"
     hr
-    say "  ${c_b}1${c_o})  সার্ভার / প্যানেল চালাও"
-    say "  ${c_b}2${c_o})  অ্যাপ (APK) বিল্ড করো"
-    say "  ${c_b}3${c_o})  সেভ করা টোকেন/URL"
-    say "  ${c_b}0${c_o})  বের হও"
+    say "  ${c_b}1${c_o})  Run the console (local server)"
+    say "  ${c_b}2${c_o})  Build the app (APK)"
+    say "  ${c_b}3${c_o})  Saved token / URL"
+    say "  ${c_b}0${c_o})  Quit"
     hr
-    printf 'নম্বর দিন: '
+    printf 'Choose: '
     local ch
     read -r ch || exit 0
     case "$ch" in
@@ -350,12 +350,12 @@ menu() {
       2) run_build ;;
       3) show_config ;;
       0|q|Q|"") exit 0 ;;
-      *) warn "১, ২, ৩ বা ০ দিন" ;;
+      *) warn "Enter 1, 2, 3 or 0" ;;
     esac
   done
 }
 
-# ── শুরু ──────────────────────────────────────────────────────────────────
+# ── Entry point ─────────────────────────────────────────────────────────────
 load_conf
 
 case "${1:-}" in
@@ -365,9 +365,9 @@ case "${1:-}" in
   ""|menu) menu ;;
   -h|--help|help)
     say "opx-pop [server|build|config]"
-    say "  server  প্যানেল লোকালি চালাও"
-    say "  build   Worker ডিপ্লয় + APK বিল্ড"
-    say "  config  সেভ করা টোকেন/URL"
+    say "  server  serve the admin console locally"
+    say "  build   deploy the Worker and build the APK"
+    say "  config  show or erase saved credentials"
     ;;
-  *) die "অজানা অপশন: $1 (server / build / config)" ;;
+  *) die "Unknown option: $1 (server / build / config)" ;;
 esac

@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# OPX Pop — এক লাইনে সেটআপ (Termux)
+# OPX Pop — one-line setup for Termux
 #
-#   (প্রাইভেট রিপো)  bash -c 'read -rsp "GitHub টোকেন: " T; echo; curl -fsSL \
-#     -H "Authorization: Bearer $T" https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh \
-#     | GITHUB_TOKEN="$T" bash'
+#   (public repo)     curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh | bash
 #
-#   (পাবলিক রিপো)   curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh | bash
+#   (private repo)    bash -c 'read -rsp "GitHub token: " T; echo; curl -fsSL \
+#       -H "Authorization: Bearer $T" https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh \
+#       | GITHUB_TOKEN="$T" bash'
 #
-# এই স্ক্রিপ্ট যা করে:
-#   ১. দরকারি প্যাকেজ ইনস্টল করে (Java, Android build tools, Node, Python)
-#   ২. রিপো ~/opx-pop-এ নামায়/আপডেট করে
-#   ৩. `opx-pop` কমান্ড বসায় — এরপর শুধু `opx-pop` লিখলেই মেনু
+# What this does:
+#   1. Installs the required packages (Java, Android build tools, Node, Python)
+#   2. Clones or updates the repository in ~/opx-pop
+#   3. Installs the `opx-pop` command — after that, just type `opx-pop`
 #
-# নাম বদলাতে চাইলে:  OPXPOP_CMD=mycam bash install.sh
+# Rename the command with:  OPXPOP_CMD=myapp bash install.sh
 
 set -u
 
 SLUG="OPX-Aminul/opx-pop"
 PUBLIC_URL="https://github.com/${SLUG}.git"
-# প্রাইভেট রিপো হলে GITHUB_TOKEN দিলেই ক্লোন/আপডেট হবে
+# GITHUB_TOKEN is only needed when the repository is private.
 if [ -n "${GITHUB_TOKEN:-}" ]; then
   REPO_URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${SLUG}.git"
 else
@@ -52,25 +52,25 @@ PLATFORM="$(detect_platform)"
 
 if [ "$PLATFORM" != "termux" ]; then
   say ""
-  say "${c_bold}এই ইনস্টলার এখন Termux-এর জন্য${c_off} (আপনার সিস্টেম: $PLATFORM)।"
-  say "Debian / Ubuntu / Arch Linux সাপোর্ট পরে যোগ হবে — তখন একই কমান্ডেই কাজ করবে।"
+  say "${c_bold}This installer currently targets Termux${c_off} (detected: $PLATFORM)."
+  say "Debian / Ubuntu / Arch Linux support is coming — the same command will work there."
   say ""
-  say "আপাতত Termux-এ চালান:"
+  say "For now, run this inside Termux:"
   say "  ${c_dim}curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh | bash${c_off}"
   say ""
   exit 0
 fi
 
 say ""
-say "${c_bold}OPX Pop — Termux সেটআপ${c_off}"
-say "${c_dim}একবার চালালেই হবে। আবার চালালে শুধু আপডেট হবে।${c_off}"
+say "${c_bold}OPX Pop — Termux setup${c_off}"
+say "${c_dim}Run once. Running it again only updates the checkout.${c_off}"
 
-# ── ১) প্যাকেজ ────────────────────────────────────────────────────────────
-step "প্যাকেজ ইনস্টল (Java, Android build tools, Node, Python)"
+# ── 1) Packages ─────────────────────────────────────────────────────────────
+step "Installing packages (Java, Android build tools, Node, Python)"
 
 if [ "${OPXPOP_SKIP_PKG:-0}" != "1" ]; then
   pkg update -y >/dev/null 2>&1 || true
-  # একসাথে সব দিলে একটা না পেলে সব আটকে যায় — তাই এক-এক করে
+  # Install one at a time: a single unavailable package would abort the whole batch.
   for p in git curl unzip zip which file jq python nodejs-lts openjdk-21 \
            android-sdk android-tools apksigner d8 zipalign termux-api; do
     if dpkg -s "$p" >/dev/null 2>&1; then
@@ -79,49 +79,49 @@ if [ "${OPXPOP_SKIP_PKG:-0}" != "1" ]; then
     if pkg install -y "$p" >/dev/null 2>&1; then
       ok "$p"
     else
-      warn "$p ইনস্টল হয়নি (পরে দরকার হলে: pkg install $p)"
+      warn "$p was not installed (install it later with: pkg install $p)"
     fi
   done
 else
-  say "${c_dim}(OPXPOP_SKIP_PKG=1 — প্যাকেজ বাদ)${c_off}"
+  say "${c_dim}(OPXPOP_SKIP_PKG=1 — package step skipped)${c_off}"
 fi
 
-# ── ২) রিপো ───────────────────────────────────────────────────────────────
-step "রিপো নামানো হচ্ছে → $DIR"
+# ── 2) Repository ───────────────────────────────────────────────────────────
+step "Fetching the repository into $DIR"
 
 if [ -d "$DIR/.git" ]; then
   if [ -n "${GITHUB_TOKEN:-}" ]; then
     git -C "$DIR" fetch --depth 1 "$REPO_URL" main >/dev/null 2>&1 \
       && git -C "$DIR" reset --hard FETCH_HEAD >/dev/null 2>&1 \
-      && ok "আপডেট হয়েছে" || warn "আপডেট হয়নি — পুরোনো ভার্সনই চলবে"
+      && ok "Updated" || warn "Update failed — the existing checkout is kept"
   else
-    git -C "$DIR" pull --ff-only >/dev/null 2>&1 && ok "আপডেট হয়েছে" || warn "আপডেট হয়নি — পুরোনো ভার্সনই চলবে"
+    git -C "$DIR" pull --ff-only >/dev/null 2>&1 && ok "Updated" || warn "Update failed — the existing checkout is kept"
   fi
 elif [ -d "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
-  warn "$DIR আগেই আছে কিন্তু git রিপো নয় — ওটা রেখেই এগোচ্ছি"
+  warn "$DIR already exists but is not a git checkout — continuing with it"
 else
   git clone --depth 1 "$REPO_URL" "$DIR" >/dev/null 2>&1 || {
-    warn "git clone ব্যর্থ। ইন্টারনেট/টোকেন দেখুন, অথবা নিজে ক্লোন করে আবার চালান:"
+    warn "git clone failed. Check the network or the token, or clone manually:"
     say "  git clone $PUBLIC_URL $DIR"
     exit 1
   }
-  # টোকেন যেন .git/config-এ জমে না থাকে
+  # Keep the token out of .git/config.
   git -C "$DIR" remote set-url origin "$PUBLIC_URL" >/dev/null 2>&1 || true
-  ok "নেমেছে"
+  ok "Cloned"
 fi
 
-# ── ৩) কমান্ড বসানো ──────────────────────────────────────────────────────
-step "‘$CMD_NAME’ কমান্ড বসানো হচ্ছে"
+# ── 3) Command ──────────────────────────────────────────────────────────────
+step "Installing the '$CMD_NAME' command"
 
 mkdir -p "$PREFIX/bin"
 cp "$DIR/cli/opx-pop" "$PREFIX/bin/$CMD_NAME" || {
-  warn "কমান্ড কপি হয়নি"
+  warn "Could not install the command"
   exit 1
 }
 chmod 755 "$PREFIX/bin/$CMD_NAME"
 ok "$CMD_NAME → $PREFIX/bin/$CMD_NAME"
 
-# Android बिल्डের জন্য দরকারি env একবার লিখে রাখি (নতুন সেশনেও থাকবে)
+# Persist the Android environment for new sessions.
 MARK="# >>> opx-pop termux env >>>"
 if ! grep -qF "$MARK" "$HOME/.bashrc" 2>/dev/null; then
   {
@@ -137,12 +137,12 @@ if ! grep -qF "$MARK" "$HOME/.bashrc" 2>/dev/null; then
     echo '[ -n "$BT" ] && export PATH="$BT:$ANDROID_HOME/platform-tools:$PATH"'
     echo "# <<< opx-pop termux env <<<"
   } >> "$HOME/.bashrc"
-  ok "~/.bashrc-এ Android env যোগ হয়েছে"
+  ok "Android environment added to ~/.bashrc"
 fi
 
 say ""
-say "${c_grn}${c_bold}সেটআপ শেষ ✅${c_off}"
+say "${c_grn}${c_bold}Setup complete ✅${c_off}"
 say ""
-say "এখন শুধু লিখুন:  ${c_bold}$CMD_NAME${c_off}"
-say "${c_dim}মেনুতে দুটো অপশন আসবে — সার্ভার চালানো, আর অ্যাপ (APK) বিল্ড।${c_off}"
+say "Now run:  ${c_bold}$CMD_NAME${c_off}"
+say "${c_dim}The menu offers two options: run the console, or build the APK.${c_off}"
 say ""
