@@ -217,6 +217,22 @@ setup_android_env() {
 
   need_cmd java || die "Java নেই — pkg install openjdk-21"
   [ -d "${ANDROID_HOME:-}" ] || die "Android SDK নেই — pkg install android-sdk"
+
+  # অ্যাপটা compileSdk 34-এ বানানো — প্লাটফর্ম ফাইলটা না থাকলে নামিয়ে নিই
+  if [ ! -d "$ANDROID_HOME/platforms/android-34" ]; then
+    local sm=""
+    for c in "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+             "$ANDROID_HOME/cmdline-tools/bin/sdkmanager"; do
+      [ -x "$c" ] && sm="$c" && break
+    done
+    [ -n "$sm" ] || sm=$(command -v sdkmanager 2>/dev/null || true)
+    if [ -n "$sm" ]; then
+      say "Android 34 প্লাটফর্ম নামানো হচ্ছে (একবারই)…"
+      yes | "$sm" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
+      yes | "$sm" --sdk_root="$ANDROID_HOME" "platforms;android-34" >/dev/null 2>&1 \
+        || warn "প্লাটফর্ম নামানো যায়নি — Gradle নিজেই চেষ্টা করবে"
+    fi
+  fi
 }
 
 # ── ১) সার্ভার / প্যানেল ───────────────────────────────────────────────────
