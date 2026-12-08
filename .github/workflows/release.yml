@@ -32,7 +32,7 @@ jobs:
       WRANGLER_SEND_METRICS: "false"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 1) Cloudflare টোকেন যাচাই ও অ্যাকাউন্ট নিশ্চিত
         id: cf
@@ -93,7 +93,7 @@ jobs:
             echo "account=$account"
           } >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           # Wrangler 4-এর জন্য Node 22.12+ দরকার
           node-version: "22"
@@ -179,11 +179,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
 
       - name: 6) APK বিল্ড (সার্ভার URL + টোকেন ভেতরে বসানো)
         working-directory: android
@@ -200,7 +200,7 @@ jobs:
           ls -lh ../GhorCam.apk
 
       - name: 7) একই রিলিজে APK আপডেট
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ inputs.release_tag }}
           name: "ঘর ক্যামেরা APK"
