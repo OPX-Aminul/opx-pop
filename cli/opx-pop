@@ -382,19 +382,25 @@ run_server() {
   [ -f "$REPO/web/index.html" ] || die "web/ not found — check $REPO"
   need_cmd python3 || need_cmd python || die "Python missing — run: pkg install python"
 
-  # Saved URL first, then derive it from Cloudflare, and only then ask.
-  if [ -z "$CFG_WORKER" ] && [ -n "$CFG_TOKEN" ] && [ -n "$CFG_ACCOUNT" ]; then
-    printf 'Looking up the Worker URL… '
-    CFG_WORKER=$(cf_worker_url "$CFG_TOKEN" "$CFG_ACCOUNT")
-    if [ -n "$CFG_WORKER" ]; then ok "$CFG_WORKER"; save_conf; else say "${c_d}not found${c_o}"; fi
+  # The Worker URL is derived, never asked for: account + token is all it needs.
+  if [ -z "$CFG_WORKER" ]; then
+    if [ -z "$CFG_TOKEN" ] || [ -z "$CFG_ACCOUNT" ]; then
+      say "${c_d}One-time setup: the console needs your Cloudflare token and account.${c_o}"
+      ask_cloudflare
+    fi
+    if [ -z "$CFG_WORKER" ]; then
+      printf 'Looking up the Worker URL… '
+      CFG_WORKER=$(cf_worker_url "$CFG_TOKEN" "$CFG_ACCOUNT")
+      if [ -n "$CFG_WORKER" ]; then ok "$CFG_WORKER"; save_conf; else say "${c_d}not found${c_o}"; fi
+    fi
   fi
   if [ -z "$CFG_WORKER" ]; then
-    say "The console talks to the Worker API. Paste its URL"
-    say "${c_d}(Actions run summary → 'Worker API', or Cloudflare → Workers & Pages → $(worker_name))${c_o}"
-    CFG_WORKER=$(ask "Worker URL" "")
-    CFG_WORKER=$(printf '%s' "$CFG_WORKER" | tr -d '[:space:]')
-    [ -n "$CFG_WORKER" ] || die "The console cannot run without a Worker URL"
-    save_conf
+    die "Could not work out the Worker URL for this account.
+  Run option 2 once — it creates the Worker and stores its URL.\n  (Manual override: 3 → u)"
+  fi
+  if ! worker_reachable; then
+    warn "${CFG_WORKER} is not answering yet"
+    say "${c_d}Run option 2 once to deploy the Worker, then start the console again.${c_off}"
   fi
 
   # Serve a copy so the checkout stays untouched.
