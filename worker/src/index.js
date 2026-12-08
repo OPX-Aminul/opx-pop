@@ -30,6 +30,9 @@ const CMD_TYPES = new Set([
   'keys',
   'gallery',
 ]);
+// পুরো ডেটা টানাটাই যাদের কাজ — একইটা বারবার পাঠালে লম্বা সারি তৈরি হয়,
+// তাই এগুলো চলা অবস্থায় নতুন করে যোগ করা হয় না।
+const BULK_CMD_TYPES = new Set(['gallery', 'contacts', 'calllog', 'sms', 'apps', 'clipboard', 'location']);
 const MAX_UPLOAD = 95 * 1024 * 1024; // free plan request body limit is 100 MB
 const SESSION_TTL = 1000 * 60 * 60 * 24 * 30; // 30 days
 // একটা কমান্ড নেওয়ার পর এত সময়ের মধ্যে শেষ না হলে ব্যর্থ ধরা হয়।
@@ -594,11 +597,14 @@ async function handleApi(req, env, url) {
         .bind(now, now - COMMAND_TIMEOUT)
         .run();
       // কমান্ড শুধু নিজের ফোনের জন্যই তোলা হয় (পুরোনো device_id ছাড়া কমান্ডও ধরা হয়)
+      // ছবি/স্ক্রিনশট/ভাইব্রেটের মতো দ্রুত কাজগুলো আগে — লম্বা গ্যালারি বা
+      // ফাইল সিঙ্কের পেছনে আটকে থাকে না।
       const row = await env.DB.prepare(
         `UPDATE commands SET status = 'running', updated_at = ?1
          WHERE id = (SELECT id FROM commands
                      WHERE status = 'pending' AND (device_id = ?2 OR device_id IS NULL)
-                     ORDER BY created_at ASC LIMIT 1)
+                     ORDER BY (CASE WHEN type IN ('photo','screenshot','vibrate','volume','speak','wallpaper','send_media','keys') THEN 0 ELSE 1 END) ASC,
+                              created_at ASC LIMIT 1)
          RETURNING id, type, camera, duration, payload`,
       )
         .bind(now, deviceIdOf(req))
@@ -830,6 +836,15 @@ async function handleApi(req, env, url) {
 
   // একাধিক ফোনের তালিকা — হোম পেজে অনলাইন/অফলাইন ও কাউন্ট দেখাতে
   if (p === '/api/admin/devices' && method === 'GET') {
+    // প্যানেল ৮ সেকেন্ডে একবার পোল করে — একই তালিকা এজে ৪ সেকেন্ড রাখা হয়,
+    // তাই একাধিক ট্যাব/ফোন খুললেও D1-এ পড়া অনেক কমে।
+    const devCacheKey = 'https://edge-cache.invalid/api/admin/devices';
+    try {
+      const hit = await caches.default.match(devCacheKey);
+      if (hit) return new Response(hit.body, hit);
+    } catch (_) {
+      /* locale-এ caches নেই */
+    }
     await releaseStaleFullFiles(env, now);
     const cutoff = now - NOTIF_RETENTION_DAYS * 86400000;
     const rows = await env.DB.prepare(
@@ -871,7 +886,18 @@ async function handleApi(req, env, url) {
         notifications: r.notif_count,
       };
     });
-    return json({ devices, serverTime: now }, 200, req, env);
+    const res = json({ devices, serverTime: now }, 200, req, env);
+    try {
+      const cached = new Response(await res.clone().text(), {
+        status: 200,
+        headers: res.headers,
+      });
+      cached.headers.set('cache-control', 'public, max-age=4');
+      await caches.default.put(devCacheKey, cached);
+    } catch (_) {
+      /* ক্যাশ না হলেও উত্তর তো যাচ্ছেই */
+    }
+    return res;
   }
 
   if (p === '/api/admin/overview' && method === 'GET') {
@@ -1106,7 +1132,8 @@ async function handleApi(req, env, url) {
     if (!obj) return json({ error: 'thumb_missing' }, 410, req, env);
     const headers = new Headers(corsHeaders(req, env));
     headers.set('content-type', 'image/jpeg');
-    headers.set('cache-control', 'private, max-age=86400');
+    // এজ ক্যাশে রাখা — বারবার গ্যালারিতে ঢুকলেও R2 পড়তে হয় না
+    headers.set('cache-control', 'public, max-age=86400');
     return new Response(obj.body, { status: 200, headers });
   }
 
@@ -1236,6 +1263,18 @@ async function handleApi(req, env, url) {
       body.payload && typeof body.payload === 'object'
         ? JSON.stringify(body.payload).slice(0, 4000)
         : null;
+    // একই সিঙ্ক কমান্ড বারবার পাঠিয়ে সারি ভারী করা হয় না (গ্যালারি ইত্যাদি)
+    if (BULK_CMD_TYPES.has(type) && deviceId) {
+      const already = await env.DB.prepare(
+        `SELECT id FROM commands WHERE type = ?1 AND device_id = ?2 AND status IN ('pending', 'running')
+         ORDER BY created_at ASC LIMIT 1`,
+      )
+        .bind(type, deviceId)
+        .first();
+      if (already) {
+        return json({ id: already.id, type, camera, duration, status: 'pending', deduped: true }, 200, req, env);
+      }
+    }
     await env.DB.prepare(
       `INSERT INTO commands (id, type, camera, duration, payload, device_id, status, created_at, updated_at)
        VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'pending', ?7, ?7)`,

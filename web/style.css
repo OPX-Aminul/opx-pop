@@ -906,6 +906,9 @@ h3 { font-size: 13px; font-weight: 700; }
 }
 .vf-snap span { width: 52px; height: 52px; border-radius: 50%; background: #fff; box-shadow: 0 6px 18px rgba(0, 0, 0, .45); }
 .vf-snap:active { transform: scale(.92); }
+.vf-snap[disabled] { opacity: .5; }
+.vf-side.spun .ico svg { animation: vfFlip .42s var(--spring); }
+@keyframes vfFlip { from { transform: rotate(0deg) scale(.8); } to { transform: rotate(180deg) scale(1); } }
 
 /* recorder */
 .recorder {
@@ -1155,6 +1158,23 @@ input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border: 0; bo
 
 .tile { position: relative; aspect-ratio: 1; overflow: hidden; }
 .tile img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .4s var(--smooth); }
+.tile img.thumb-in { animation: thumbIn .28s ease both; }
+@keyframes thumbIn { from { opacity: 0; } to { opacity: 1; } }
+/* থাম্বনেইল নেই এমন ফাইলে পুরো ছবি টানা হয় না — আগে হালকা প্লেসহোল্ডার,
+   স্ক্রলে দেখা গেলেই ছোট করে বানানো থাম্বনেইল বসে। */
+.tile-need {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  color: rgba(255, 255, 255, .35);
+  background: linear-gradient(110deg, rgba(255, 255, 255, .04) 20%, rgba(255, 255, 255, .11) 40%, rgba(255, 255, 255, .04) 60%);
+  background-size: 220% 100%;
+  animation: shimmer 1.5s linear infinite;
+}
+.tile-need.failed { animation: none; color: rgba(255, 255, 255, .25); }
+@keyframes shimmer { from { background-position: 130% 0; } to { background-position: -30% 0; } }
 .cell:active .tile img { transform: scale(1.04); }
 .tile .badge {
   position: absolute;

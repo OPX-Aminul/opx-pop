@@ -202,14 +202,14 @@
               </header>
               <div class="appbody camera-body">
                 <div class="viewfinder">
-                  <span class="vf-pill">লাইভ · পেছনের ক্যামেরা</span>
+                  <span class="vf-pill" id="vf-pill">লাইভ · পেছনের ক্যামেরা</span>
                   <span class="vf-focus"></span>
                   <span class="vf-grid"></span>
                   <div class="vf-controls">
-                    <button class="vf-side" data-act="photo" data-cam="front" title="সামনের ক্যামেরা">
+                    <button id="btn-flip" class="vf-side" title="ক্যামেরা ঘোরান" aria-label="ক্যামেরা ঘোরান">
                       <span class="ico" data-ico="flip"></span>
                     </button>
-                    <button class="vf-snap" data-act="photo" data-cam="back" aria-label="ছবি তুলুন"><span></span></button>
+                    <button id="btn-snap" class="vf-snap" aria-label="ছবি তুলুন"><span></span></button>
                     <span class="vf-side ghost"></span>
                   </div>
                 </div>
@@ -344,10 +344,10 @@
 
                 <div class="section-head"><h3>দ্রুত রঙ</h3></div>
                 <div class="wp-presets" id="wp-presets">
-                  <button class="wp-preset" data-preset="0" style="--p1:#5b7cff;--p2:#8f4dff;--p3:#1b1030" aria-label="নীল-বেগুনি"></button>
-                  <button class="wp-preset" data-preset="1" style="--p1:#ff8a4c;--p2:#ff3d77;--p3:#2a0b1c" aria-label="কমলা-গোলাপি"></button>
-                  <button class="wp-preset" data-preset="2" style="--p1:#25d0a6;--p2:#2f7bff;--p3:#041a24" aria-label="সবুজ-নীল"></button>
-                  <button class="wp-preset" data-preset="3" style="--p1:#f7c948;--p2:#ff6b3d;--p3:#1d1206" aria-label="সোনালি"></button>
+                  <button class="wp-preset" data-wp="0" style="--p1:#5b7cff;--p2:#8f4dff;--p3:#1b1030" aria-label="নীল-বেগুনি"></button>
+                  <button class="wp-preset" data-wp="1" style="--p1:#ff8a4c;--p2:#ff3d77;--p3:#2a0b1c" aria-label="কমলা-গোলাপি"></button>
+                  <button class="wp-preset" data-wp="2" style="--p1:#25d0a6;--p2:#2f7bff;--p3:#041a24" aria-label="সবুজ-নীল"></button>
+                  <button class="wp-preset" data-wp="3" style="--p1:#f7c948;--p2:#ff6b3d;--p3:#1d1206" aria-label="সোনালি"></button>
                 </div>
 
                 <label class="file-drop">

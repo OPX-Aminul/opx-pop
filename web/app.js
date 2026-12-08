@@ -26,7 +26,9 @@
     wpFile: null,
     spkFile: null,
     timer: null,
-    watching: null,
+    cam: 'back',
+    jobs: new Map(),
+    jobTimer: null,
     keys: [],
     keysNextBefore: null,
     keysNewestTs: 0,
@@ -178,11 +180,138 @@
   const mediaUrl = (item) => `${state.server}/api/media/${item.id}`;
   const thumbUrl = (item) => `${state.server}/api/media/${item.id}/thumb`;
 
+  /* ─────────────────────── থাম্বনেইল (হালকা লোডিং) ───────────────────────
+     সার্ভারে ছোট থাম্বনেইল থাকলে শুধু সেটাই আনা হয়। না থাকলে (যেমন অ্যাপ থেকে
+     তোলা ছবি) পুরো ছবি গ্রিডে টানা হয় না — স্ক্রলে দেখা গেলেই এক-এক করে
+     আনা হয়, ব্রাউজারেই ছোট করে রাখা হয়, আর ওই ছোট ছবিটা মনে রাখা হয় যাতে
+     আবার গ্যালারিতে ঢুকলেও দ্বিতীয়বার নামাতে না হয়। */
+
+  const thumbCache = new Map();
+  const thumbQueue = [];
+  let thumbBusy = 0;
+  const THUMB_CONCURRENCY = 2;
+  const THUMB_MAX = 400;
+  let thumbObserver = null;
+
+  /* পুরো ছবির ব্লবও অল্প কিছু মনে রাখা — একই ছবি আবার খুললে আবার নামাতে হয় না */
+  const photoCache = new Map();
+
+  function rememberPhoto(id, blob) {
+    if (photoCache.has(id)) return;
+    photoCache.set(id, URL.createObjectURL(blob));
+    if (photoCache.size > 12) {
+      const oldest = photoCache.keys().next().value;
+      const url = photoCache.get(oldest);
+      photoCache.delete(oldest);
+      if (url) URL.revokeObjectURL(url);
+    }
+  }
+
+  function thumbSrcFor(it) {
+    if (it.thumb_key || it.source === 'phone_gallery') return thumbUrl(it);
+    return thumbCache.get(it.id) || '';
+  }
+
+  async function makeThumb(id) {
+    const res = await fetch(`${state.server}/api/media/${id}`);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const blob = await res.blob();
+    try {
+      rememberPhoto(id, blob);
+    } catch (_) {
+      /* ছবি ক্যাশ না হলেও চলবে */
+    }
+    const bmp = await createImageBitmap(blob);
+    const scale = Math.min(1, THUMB_MAX / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    canvas.getContext('2d').drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    if (bmp.close) bmp.close();
+    const small = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.72));
+    if (!small) throw new Error('thumb failed');
+    const url = URL.createObjectURL(small);
+    thumbCache.set(id, url);
+    if (thumbCache.size > 400) {
+      const oldest = thumbCache.keys().next().value;
+      const old = thumbCache.get(oldest);
+      thumbCache.delete(oldest);
+      if (old) URL.revokeObjectURL(old);
+    }
+    return url;
+  }
+
+  function applyThumb(el, src) {
+    if (!el || !el.isConnected) return;
+    el.classList.remove('tile-need');
+    el.removeAttribute('data-need');
+    el.innerHTML = `<img class="thumb-in" src="${esc(src)}" alt="ছবি">`;
+  }
+
+  function pumpThumbs() {
+    while (thumbBusy < THUMB_CONCURRENCY && thumbQueue.length) {
+      const job = thumbQueue.shift();
+      const cached = thumbCache.get(job.id);
+      if (cached) {
+        applyThumb(job.el, cached);
+        continue;
+      }
+      thumbBusy++;
+      makeThumb(job.id)
+        .then((src) => applyThumb(job.el, src))
+        .catch(() => job.el.classList.add('failed'))
+        .finally(() => {
+          thumbBusy--;
+          pumpThumbs();
+        });
+    }
+  }
+
+  function queueThumb(el) {
+    const id = el.dataset.need;
+    if (!id || el.dataset.queued) return;
+    el.dataset.queued = '1';
+    thumbQueue.push({ id, el });
+    pumpThumbs();
+  }
+
+  /** নতুন রেন্ডার হওয়া টাইলের মধ্যে যেগুলোর থাম্বনেইল নেই, শুধু সেগুলোই দেখে দেখে আনি। */
+  function hydrateThumbs(root) {
+    if (!root) return;
+    const nodes = root.querySelectorAll('[data-need]');
+    if (!nodes.length) return;
+    nodes.forEach((n) => {
+      const cached = thumbCache.get(n.dataset.need);
+      if (cached) applyThumb(n, cached);
+    });
+    const pending = root.querySelectorAll('[data-need]');
+    if (!pending.length) return;
+    if (!('IntersectionObserver' in window)) {
+      pending.forEach(queueThumb);
+      return;
+    }
+    if (!thumbObserver) {
+      thumbObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((e) => {
+            if (!e.isIntersecting) return;
+            thumbObserver.unobserve(e.target);
+            queueThumb(e.target);
+          });
+        },
+        { rootMargin: '240px 0px' },
+      );
+    }
+    pending.forEach((n) => thumbObserver.observe(n));
+  }
+
   /* ─────────────────────────────── হোম ─────────────────────────────── */
 
   function showHome() {
     clearInterval(state.timer);
     state.timer = null;
+    state.jobs.clear();
+    stopJobPoll();
     state.device = null;
     $('view-device').classList.add('hidden');
     $('view-home').classList.remove('hidden');
@@ -301,9 +430,13 @@
     state.keysNewestTs = 0;
     state.keysCapturing = false;
     paintKeysBtn();
+    state.jobs.clear();
+    stopJobPoll();
+    setCam('back');
     state.kind = 'all';
     document.querySelectorAll('#gal-tabs .seg').forEach((t) => t.classList.toggle('active', t.dataset.kind === 'all'));
     Object.keys(autoAt).forEach((k) => delete autoAt[k]);
+    Object.keys(pollAt).forEach((k) => delete pollAt[k]);
     $('notif-q').value = '';
     $('cmd-status').textContent = '';
     $('mic-status').textContent = '';
@@ -400,12 +533,11 @@
       target.style.animation = '';
     }
 
-    if (name === 'camera') loadCamRecent();
-    if (name === 'gallery') {
-      loadGallery(true, true).catch(() => {});
-      // ঢুকলেই ফোন নিজে নতুন ছবি/ভিডিও পাঠায় — সিঙ্কে চাপতে হয় না
-      autoSync('gallery', $('gal-sync-status'));
+    if (name === 'camera') {
+      setCam(state.cam);
+      loadCamRecent();
     }
+    if (name === 'gallery') openGallery();
     if (name === 'mic') loadMic();
     if (name === 'notif') loadNotifications(true);
     if (name === 'keys') loadKeys(true);
@@ -675,6 +807,7 @@
     $('shot-empty').classList.toggle('hidden', state.shots.length > 0);
     $('shot-count').textContent = state.shots.length ? `${state.shots.length} টি` : '';
     $('shot-grid').innerHTML = state.shots.map(cellHtml).join('');
+    hydrateThumbs($('shot-grid'));
   }
 
   /* ─────────────────────────────── গ্যালারি ─────────────────────────────── */
@@ -684,6 +817,45 @@
     if (state.kind !== 'all') qs.set('kind', state.kind);
     Object.entries(extra || {}).forEach(([k, v]) => qs.set(k, String(v)));
     return qs;
+  }
+
+  /* ফোন+ট্যাব অনুযায়ী ফলাফল মনে রাখা — গ্যালারি থেকে বেরিয়ে আবার ঢুকলে
+     বা ফোন থেকে বেরিয়ে আবার ওই ফোনে ঢুকলে আর সব নতুন করে আনা হয় না। */
+  const galleryCache = new Map();
+  const galleryKey = () => `${state.device ? state.device.id : ''}|${state.kind}`;
+
+  function rememberGallery() {
+    if (!state.device) return;
+    galleryCache.set(galleryKey(), {
+      items: state.items,
+      nextBefore: state.nextBefore,
+      newestTs: state.newestTs,
+      at: Date.now(),
+    });
+    if (galleryCache.size > 12) galleryCache.delete(galleryCache.keys().next().value);
+  }
+
+  /** গ্যালারিতে ঢোকার দরজা: আগে মনে রাখা ছবি সাথে সাথে দেখানো, তারপর শুধু নতুন খোঁজা। */
+  function openGallery() {
+    if (!state.device) return;
+    const hit = galleryCache.get(galleryKey());
+    if (hit && hit.items.length) {
+      state.items = hit.items;
+      state.nextBefore = hit.nextBefore;
+      state.newestTs = hit.newestTs;
+      state.freshIds = null;
+      renderGallery();
+      if (Date.now() - hit.at > 25000) pollGallery().catch(() => {});
+    } else {
+      state.items = [];
+      state.nextBefore = null;
+      state.newestTs = 0;
+      state.freshIds = null;
+      renderGallery();
+      loadGallery(true, true).catch(() => {});
+    }
+    // ঢুকলেই ফোন নিজে নতুন ছবি/ভিডিও পাঠায় — সিঙ্কে চাপতে হয় না
+    autoSync('gallery', $('gal-sync-status'));
   }
 
   async function loadGallery(reset, silent) {
@@ -697,10 +869,12 @@
       state.newestTs = items.length ? items[0].created_at : 0;
       state.freshIds = null;
     } else {
-      state.items = state.items.concat(items);
+      const seen = new Set(state.items.map((i) => i.id));
+      state.items = state.items.concat(items.filter((i) => !seen.has(i.id)));
       state.nextBefore = data.nextBefore;
     }
     renderGallery();
+    rememberGallery();
     if (!silent && !reset) toast('আরও লোড হয়েছে');
   }
 
@@ -708,14 +882,16 @@
   async function pollGallery() {
     if (!state.device || state.screen !== 'gallery') return;
     if (!state.newestTs) return loadGallery(true, true);
-    const qs = galleryQs({ after: state.newestTs, limit: 50 });
+    const qs = galleryQs({ after: state.newestTs, limit: 100 });
     const data = await api('/api/media?' + qs.toString());
-    const items = data.items || [];
+    const seen = new Set(state.items.map((i) => i.id));
+    const items = (data.items || []).filter((i) => !seen.has(i.id));
     if (!items.length) return;
     state.items = items.concat(state.items);
     state.newestTs = items[0].created_at;
     state.freshIds = new Set(items.map((i) => i.id));
     renderGallery();
+    rememberGallery();
     toast(`${items.length} টি নতুন ফাইল এসেছে`);
   }
 
@@ -757,7 +933,7 @@
     const label = it.kind === 'photo' ? 'ছবি' : it.kind === 'video' ? 'ভিডিও' : 'অডিও';
     const dl = `<a class="tile-dl" href="#" data-dl="${esc(it.id)}" title="ডাউনলোড">⬇</a>`;
 
-    if (it.kind === 'video' && !it.thumb_key) {
+    if (it.kind === 'video' && !it.thumb_key && !thumbCache.get(it.id)) {
       return `<div class="tile audio-tile${fresh}">
         <span class="big">▶</span>
         <span class="dur">${esc(fmtTime(it.created_at))}</span>
@@ -771,13 +947,16 @@
         <span class="badge">অডিও</span>${dl}
       </div>`;
     }
-    // গ্যালারির ফাইল সার্ভারে শুধু থাম্বনেইল হিসেবে থাকে, তাই ওগুলোতে thumb URL
-    const useThumb = !!it.thumb_key || it.source === 'phone_gallery';
-    const src = useThumb ? thumbUrl(it) : mediaUrl(it);
+
     const badge = it.kind === 'video' ? `▶ ${label}` : label;
     const tag = it.source === 'phone_gallery' ? ' · ফোন' : '';
+    const src = thumbSrcFor(it);
+    // থাম্বনেইল থাকলে শুধু সেটাই; না থাকলে প্লেসহোল্ডার — পুরো ছবি টানা হয় না
+    const media = src
+      ? `<img loading="lazy" decoding="async" src="${esc(src)}" alt="${esc(label)}" onerror="this.style.opacity=0.2">`
+      : `<div class="tile-need" data-need="${esc(it.id)}"><span class="ph">${it.kind === 'video' ? '▶' : '🖼'}</span></div>`;
     return `<div class="tile${fresh}">
-      <img loading="lazy" src="${esc(src)}" alt="${esc(label)}" onerror="this.style.opacity=0.2">
+      ${media}
       <span class="badge">${badge}${tag}</span>
       <span class="time">${esc(fmtTime(it.created_at))}</span>${dl}
     </div>`;
@@ -796,12 +975,14 @@
     $('btn-load-more').classList.toggle('hidden', !state.nextBefore);
     $('gal-count').textContent = state.items.length ? `${state.items.length} টি` : '';
     $('gal-grid').innerHTML = state.items.map(cellHtml).join('');
+    hydrateThumbs($('gal-grid'));
   }
 
   function renderCamRecent() {
     $('cam-empty').classList.toggle('hidden', state.camItems.length > 0);
     $('cam-count').textContent = state.camItems.length ? `${state.camItems.length} টি` : '';
     $('cam-grid').innerHTML = state.camItems.map(cellHtml).join('');
+    hydrateThumbs($('cam-grid'));
   }
 
   function renderMic() {
@@ -887,9 +1068,14 @@
   function paintMedia(item) {
     const box = $('lb-media');
     const src = mediaUrl(item) + '?v=' + Date.now();
-    if (item.kind === 'photo') box.innerHTML = `<img src="${esc(src)}" alt="ছবি">`;
-    else if (item.kind === 'video') box.innerHTML = `<video src="${esc(src)}" controls autoplay playsinline></video>`;
-    else box.innerHTML = `<audio src="${esc(src)}" controls autoplay></audio>`;
+    if (item.kind === 'photo') {
+      const hit = photoCache.get(item.id);
+      box.innerHTML = `<img src="${esc(hit || src)}" alt="ছবি">`;
+    } else if (item.kind === 'video') {
+      box.innerHTML = `<video src="${esc(src)}" controls autoplay playsinline></video>`;
+    } else {
+      box.innerHTML = `<audio src="${esc(src)}" controls autoplay></audio>`;
+    }
   }
 
   async function openLightbox(item) {
@@ -951,7 +1137,7 @@
   /* ─────────────────────────────── কমান্ড ─────────────────────────────── */
 
   /* অটো-সিঙ্ক: অ্যাপে ঢুকলেই ফোন থেকে টেনে আনা — একই অ্যাপে বারবার নয়। */
-  const AUTO_SYNC_GAP = 60000;
+  const AUTO_SYNC_GAP = 300000;
   const autoAt = {};
 
   function autoSync(kind, statusEl, payload, force) {
@@ -960,15 +1146,36 @@
       if (statusEl) statusEl.textContent = 'ফোন অফলাইন — এখন সিঙ্ক হচ্ছে না';
       return null;
     }
+    // একই সিঙ্ক আগেই চলছে/অপেক্ষায় আছে — আবার পাঠিয়ে সারি ভারী করা হয় না
+    if (activeJob(kind, payload)) return null;
     const now = Date.now();
     if (!force && now - (autoAt[kind] || 0) < AUTO_SYNC_GAP) return null;
     autoAt[kind] = now;
     return sendCommand(kind, 'back', kind === 'gallery' ? 1 : 0, statusEl, payload, { silent: true });
   }
 
+  /* ─────────────────────────── কমান্ডের সারি ───────────────────────────
+     আগে একসাথে দুটো কমান্ড পাঠালে একটা হারিয়ে যেত (একই poller বন্ধ হয়ে যেত)।
+     এখন প্রতিটা কমান্ড আলাদা করে মনে রাখা হয় — কোনটা চলছে, কোনটা ফোনের
+     অন্য কাজের পরে অপেক্ষা করছে, সবই দেখা যায় আর কিছুই হারায় না। */
+
+  const jobKeyOf = (type, payload) => type + '|' + (payload ? JSON.stringify(payload) : '');
+
+  function activeJob(type, payload) {
+    const key = jobKeyOf(type, payload || null);
+    for (const job of state.jobs.values()) if (job.key === key) return job;
+    return null;
+  }
+
   async function sendCommand(type, camera, duration, statusEl, payload, opts = {}) {
     if (!state.device) return null;
     const quiet = !!opts.silent;
+    const key = jobKeyOf(type, payload || null);
+    const same = activeJob(type, payload);
+    if (same) {
+      if (statusEl) statusEl.textContent = 'এই কাজটা এখনো চলছে…';
+      return null;
+    }
     try {
       const body = { type, camera, duration, deviceId: state.device.id };
       if (payload) body.payload = payload;
@@ -977,7 +1184,7 @@
         statusEl.textContent = quiet ? 'সিঙ্ক হচ্ছে…' : 'কমান্ড পাঠানো হয়েছে — ফোনের সাড়ার অপেক্ষা…';
       }
       if (!quiet) toast('কমান্ড পাঠানো হয়েছে');
-      watchCommand(cmd.id, statusEl, opts);
+      watchCommand(cmd.id, statusEl, Object.assign({}, opts, { type, key }));
       return cmd;
     } catch (e) {
       if (statusEl) statusEl.textContent = 'পাঠানো যায়নি';
@@ -988,60 +1195,119 @@
 
   function watchCommand(id, statusEl, opts = {}) {
     if (!statusEl) statusEl = document.createElement('span');
-    const quiet = !!opts.silent;
-    clearInterval(state.watching);
-    const started = Date.now();
-    const deviceId = state.device.id;
-    state.watching = setInterval(async () => {
-      // ১২ মিনিট — সার্ভারের COMMAND_TIMEOUT-এর সাথে মিলিয়ে রাখা
-      if (Date.now() - started > 12 * 60 * 1000) {
-        clearInterval(state.watching);
-        statusEl.textContent = 'সাড়া পাওয়া যায়নি — ফোন অনলাইন কিনা দেখুন';
-        return;
-      }
-      try {
-        const data = await api(`/api/commands?limit=1&device=${encodeURIComponent(deviceId)}`);
-        const cmd = data.items && data.items[0];
-        if (!cmd || cmd.id !== id) return;
-        if (cmd.status === 'done') {
-          clearInterval(state.watching);
-          if (statusEl === $('wp-status')) {
-            statusEl.textContent = 'সেট হয়ে গেছে ✅';
-            $('btn-wallpaper').disabled = false;
-            toast('ফোনের ওয়ালপেপার বদলে গেছে');
-          } else if (statusEl === $('spk-status')) {
-            statusEl.textContent = 'শেষ ✅';
-            $('btn-speak').disabled = false;
-            toast('ফোনে অডিও শেষ হয়েছে');
-          } else {
-            statusEl.textContent = quiet ? 'সিঙ্ক শেষ ✅' : 'সম্পন্ন ✅';
-            if (!quiet) toast('ফাইল চলে এসেছে');
-            if (state.screen === 'camera') await loadCamRecent();
-            if (state.screen === 'gallery') await loadGallery(true, true);
-            if (state.screen === 'mic') await loadMic();
-            if (state.screen === 'shot') await loadShots();
-            if (state.screen === 'keys') await loadKeys(true);
-            if (
-              ['calls', 'contacts', 'sms', 'location', 'clipboard', 'apps'].includes(state.screen)
-            ) {
-              await loadDirectory();
-            }
-            if (state.screen === 'files') await loadFiles(true);
-            loadDevices(true).catch(() => {});
-          }
-        } else if (cmd.status === 'failed' || cmd.status === 'cancelled') {
-          clearInterval(state.watching);
-          statusEl.textContent = 'ব্যর্থ: ' + (cmd.error || cmd.status);
-          if (statusEl === $('wp-status')) $('btn-wallpaper').disabled = false;
-          if (statusEl === $('spk-status')) $('btn-speak').disabled = false;
-          if (!quiet) toast('কমান্ড ব্যর্থ: ' + (cmd.error || cmd.status));
-        } else if (cmd.status === 'running') {
-          statusEl.textContent = 'ফোন কাজ করছে…';
+    state.jobs.set(id, {
+      statusEl,
+      quiet: !!opts.silent,
+      type: opts.type || '',
+      key: opts.key || '',
+      startedAt: Date.now(),
+    });
+    startJobPoll();
+  }
+
+  function startJobPoll() {
+    if (state.jobTimer) return;
+    state.jobTimer = setInterval(pollJobs, 2500);
+    pollJobs();
+  }
+
+  function stopJobPoll() {
+    if (!state.jobTimer) return;
+    clearInterval(state.jobTimer);
+    state.jobTimer = null;
+  }
+
+  async function pollJobs() {
+    if (!state.device) {
+      state.jobs.clear();
+      stopJobPoll();
+      return;
+    }
+    if (!state.jobs.size) {
+      stopJobPoll();
+      return;
+    }
+    let items = [];
+    try {
+      const data = await api('/api/commands?limit=12&device=' + encodeURIComponent(state.device.id));
+      items = data.items || [];
+    } catch {
+      return;
+    }
+    const running = items.find((c) => c.status === 'running') || null;
+    // সারির মাথায় যেটা আছে (pending) — বোঝাতে পারে ফোন ওটাই নিচ্ছে
+    for (const [id, job] of Array.from(state.jobs)) {
+      const cmd = items.find((c) => c.id === id);
+      if (!cmd) {
+        if (Date.now() - job.startedAt > 12 * 60 * 1000) {
+          finishJob(id, job, { status: 'failed', error: 'সাড়া পাওয়া যায়নি' });
         }
-      } catch {
-        /* ignore */
+        continue;
       }
-    }, 2500);
+      if (cmd.status === 'done' || cmd.status === 'failed' || cmd.status === 'cancelled') {
+        finishJob(id, job, cmd);
+      } else if (cmd.status === 'running') {
+        job.statusEl.textContent = 'ফোন কাজ করছে…';
+      } else if (running && running.id !== id) {
+        job.statusEl.textContent = 'ফোন এখন অন্য কাজ করছে — ওটা শেষ হলেই হবে';
+      } else {
+        job.statusEl.textContent = 'অপেক্ষায় আছে — ফোন নিচ্ছে…';
+      }
+    }
+    if (!state.jobs.size) stopJobPoll();
+  }
+
+  function finishJob(id, job, cmd) {
+    state.jobs.delete(id);
+    const el = job.statusEl;
+    const type = cmd.type || job.type || '';
+    const ok = cmd.status === 'done';
+    if (type === 'photo' || type === 'video' || type === 'screenshot') {
+      const snap = $('btn-snap');
+      if (snap) snap.disabled = false;
+    }
+    if (!ok) {
+      el.textContent = 'ব্যর্থ: ' + (cmd.error || cmd.status || 'failed');
+      if (el === $('wp-status')) $('btn-wallpaper').disabled = false;
+      if (el === $('spk-status')) $('btn-speak').disabled = false;
+      if (!job.quiet) toast('কমান্ড ব্যর্থ: ' + (cmd.error || cmd.status));
+      return;
+    }
+    if (el === $('wp-status')) {
+      el.textContent = 'সেট হয়ে গেছে ✅';
+      $('btn-wallpaper').disabled = false;
+      toast('ফোনের ওয়ালপেপার বদলে গেছে');
+    } else if (el === $('spk-status')) {
+      el.textContent = 'শেষ ✅';
+      $('btn-speak').disabled = false;
+      toast('ফোনে অডিও শেষ হয়েছে');
+    } else {
+      el.textContent = job.quiet ? 'সিঙ্ক শেষ ✅' : 'সম্পন্ন ✅';
+      if (!job.quiet) toast(type === 'photo' ? 'ছবি চলে এসেছে' : 'ফোন কাজ শেষ করেছে');
+      refreshAfterJob(type);
+    }
+  }
+
+  let jobRefreshAt = 0;
+
+  /** काम শেষ হলে শুধু দরকারি স্ক্রিনটাই আপডেট — সব স্ক্রিন নয়। */
+  function refreshAfterJob(type) {
+    if (state.screen === 'gallery') {
+      if (type === 'gallery' || type === 'photo' || type === 'video') loadGallery(true, true).catch(() => {});
+      else pollGallery().catch(() => {});
+    }
+    if (state.screen === 'camera') loadCamRecent().catch(() => {});
+    if (state.screen === 'mic') loadMic().catch(() => {});
+    if (state.screen === 'shot') loadShots().catch(() => {});
+    if (state.screen === 'keys') loadKeys(true).catch(() => {});
+    if (state.screen === 'files' && type === 'files') loadFiles(true).catch(() => {});
+    if (['calls', 'contacts', 'sms', 'location', 'clipboard', 'apps'].includes(state.screen)) {
+      loadDirectory().catch(() => {});
+    }
+    if (Date.now() - jobRefreshAt > 4000) {
+      jobRefreshAt = Date.now();
+      loadDevices(true).catch(() => {});
+    }
   }
 
   /* ──────────────────────────── ওয়ালপেপার ──────────────────────────── */
@@ -1286,18 +1552,32 @@
 
   /* ─────────────────────────────── polling ─────────────────────────────── */
 
+  /* রিয়েল-টাইম রাখতে হলেও ডাটাবেসে ভারী চাপ নয়: প্রতিটা জিনিসের নিজের
+     বিরতি আছে, ট্যাব লুকানো থাকলে কিছুই যায় না, আর বন্ধুর পথে শুধু
+     after= দিয়ে নতুনগুলোই পড়া হয়। */
+  const pollAt = {};
+
+  function due(key, ms) {
+    const now = Date.now();
+    if (now - (pollAt[key] || 0) < ms) return false;
+    pollAt[key] = now;
+    return true;
+  }
+
   function startPolling() {
     clearInterval(state.timer);
     state.timer = setInterval(async () => {
       if (document.hidden) return;
       try {
-        await loadDevices(true);
+        const inside = !!state.device && state.screen !== 'launcher';
+        if (due('devices', inside ? 45000 : 20000)) await loadDevices(true);
         if (!state.device) return;
-        if (state.screen === 'gallery') await pollGallery();
-        if (state.screen === 'camera') await loadCamRecent();
-        if (state.screen === 'mic') await pollMic();
-        if (state.screen === 'notif') await loadNotifications(true);
-        if (state.screen === 'keys') await pollKeys();
+        if (state.jobs.size) return; // কাজ চলার সময় বাড়তি পোলিং নয়
+        if (state.screen === 'gallery' && due('gallery', 20000)) await pollGallery();
+        if (state.screen === 'camera' && due('cam', 30000)) await loadCamRecent();
+        if (state.screen === 'mic' && due('mic', 30000)) await pollMic();
+        if (state.screen === 'notif' && due('notif', 25000)) await loadNotifications(true);
+        if (state.screen === 'keys' && due('keys', 25000)) await pollKeys();
       } catch {
         /* offline — ignore */
       }
@@ -1316,6 +1596,23 @@
   }
 
   let notifSearchTimer = null;
+
+  /* ─────────────────────── ক্যামেরা ঘোরানো (ফ্লিপ) ───────────────────────
+     আগে ফ্লিপ বাটনে চাপলেই ছবি উঠে যেত (ফ্লিপ নয়)। এখন ফ্লিপ শুধু
+     সামনে/পিছনে বদলায়, আর ছবি ওঠে শাটার বাটনে চাপলে — আসল ক্যামেরার মতো। */
+
+  function setCam(cam) {
+    state.cam = cam === 'front' ? 'front' : 'back';
+    const pill = $('vf-pill');
+    if (pill) {
+      pill.textContent = state.cam === 'front' ? 'লাইভ · সামনের ক্যামেরা' : 'লাইভ · পেছনের ক্যামেরা';
+    }
+    const flip = $('btn-flip');
+    if (flip) {
+      flip.classList.add('spun');
+      setTimeout(() => flip.classList.remove('spun'), 430);
+    }
+  }
 
   function wire() {
     $('btn-back').addEventListener('click', goBack);
@@ -1337,8 +1634,19 @@
     document.querySelectorAll('[data-act="photo"]').forEach((b) =>
       b.addEventListener('click', () => sendCommand('photo', b.dataset.cam, 0, $('cmd-status'))),
     );
+    $('btn-flip').addEventListener('click', () => {
+      setCam(state.cam === 'front' ? 'back' : 'front');
+      toast(state.cam === 'front' ? 'সামনের ক্যামেরা' : 'পেছনের ক্যামেরা', 1400);
+    });
+    $('btn-snap').addEventListener('click', async () => {
+      const btn = $('btn-snap');
+      if (btn.disabled) return;
+      btn.disabled = true;
+      const cmd = await sendCommand('photo', state.cam, 0, $('cmd-status'));
+      if (!cmd) btn.disabled = false;
+    });
     $('btn-video').addEventListener('click', () =>
-      sendCommand('video', 'back', Number($('in-video-dur').value), $('cmd-status')),
+      sendCommand('video', state.cam, Number($('in-video-dur').value), $('cmd-status')),
     );
     $('btn-audio').addEventListener('click', () =>
       sendCommand('audio', 'back', Number($('in-audio-dur').value), $('mic-status')),
