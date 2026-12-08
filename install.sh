@@ -65,23 +65,58 @@ say ""
 say "${c_bold}OPX Pop — Termux setup${c_off}"
 say "${c_dim}Run once. Running it again only updates the checkout.${c_off}"
 
-# ── 1) Packages ─────────────────────────────────────────────────────────────
-step "Installing packages (Java, Android build tools, Node, Python)"
+# ── 0) Root guard ───────────────────────────────────────────────────────────
+# Termux refuses apt/pkg under root: it would break ownership and SELinux
+# labels on /data. Running here as root also explains silent install failures.
+if [ "$(id -u 2>/dev/null)" = "0" ]; then
+  say ""
+  warn "You are root inside Termux — stop here."
+  say "  Termux blocks apt/pkg under root (it breaks file ownership and SELinux"
+  say "  labels on /data), so package installs fail and the build will not work."
+  say ""
+  say "  Leave the root shell and run the same command as the normal Termux user:"
+  say "    ${c_dim}exit${c_off}          # leave su"
+  say "    ${c_dim}curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh | bash${c_off}"
+  say ""
+  exit 1
+fi
 
+# ── 1) Packages ─────────────────────────────────────────────────────────────
+step "Installing packages (Java, Android tools, Node, Python)"
+
+install_one() { # $1 = package → 0 if present afterwards
+  local p="$1" out why
+  dpkg -s "$p" >/dev/null 2>&1 && return 0
+  out=$(pkg install -y "$p" 2>&1)
+  if [ $? -eq 0 ]; then
+    ok "$p"
+    return 0
+  fi
+  why=$(printf '%s\n' "$out" | grep -E '^E:|Unable to locate|Could not resolve|No space left|is not available|is not going to be installed' | tail -1 | cut -c1-120)
+  warn "$p — not installed${why:+  ($why)}" >&2
+  return 1
+}
+
+MISSING=""
 if [ "${OPXPOP_SKIP_PKG:-0}" != "1" ]; then
-  pkg update -y >/dev/null 2>&1 || true
-  # Install one at a time: a single unavailable package would abort the whole batch.
-  for p in git curl unzip zip which file jq python nodejs-lts openjdk-21 \
-           android-sdk android-tools apksigner d8 zipalign termux-api; do
-    if dpkg -s "$p" >/dev/null 2>&1; then
-      continue
-    fi
-    if pkg install -y "$p" >/dev/null 2>&1; then
-      ok "$p"
-    else
-      warn "$p was not installed (install it later with: pkg install $p)"
-    fi
+  step_out=$(pkg update -y 2>&1)
+  if [ $? -ne 0 ]; then
+    warn "Repository sync failed — try: termux-change-repo, then pkg update" >&2
+    printf '%s\n' "$step_out" | grep -E '^E:|Unable to locate|Could not resolve' | tail -2
+  fi
+  # One package at a time: a single unavailable name would abort a batch.
+  for p in git curl unzip zip which file jq python nodejs-lts termux-api \
+           android-tools aapt apksigner d8; do
+    install_one "$p" || MISSING="$MISSING $p"
   done
+  # AGP 8.x accepts JDK 17 or newer, so fall back rather than fail.
+  if ! install_one openjdk-21; then
+    if install_one openjdk-17; then
+      say "${c_dim}  (using JDK 17 instead of 21 — fine for the build)${c_off}"
+    else
+      MISSING="$MISSING openjdk-21"
+    fi
+  fi
 else
   say "${c_dim}(OPXPOP_SKIP_PKG=1 — package step skipped)${c_off}"
 fi
@@ -127,8 +162,10 @@ if ! grep -qF "$MARK" "$HOME/.bashrc" 2>/dev/null; then
   {
     echo ""
     echo "$MARK"
-    echo 'export ANDROID_HOME="${ANDROID_HOME:-$PREFIX/opt/android-sdk}"'
-    echo 'export ANDROID_SDK_ROOT="$ANDROID_HOME"'
+    echo 'for d in "$PREFIX/opt/android-sdk" "$HOME/android-sdk"; do'
+    echo '  [ -d "$d" ] && export ANDROID_HOME="$d" && break'
+    echo 'done'
+    echo 'export ANDROID_SDK_ROOT="${ANDROID_HOME:-$PREFIX/opt/android-sdk}"'
     echo 'if [ -d "$PREFIX/lib/jvm" ]; then'
     echo '  JH=$(ls -d "$PREFIX"/lib/jvm/java-*openjdk* 2>/dev/null | head -1)'
     echo '  [ -n "$JH" ] && export JAVA_HOME="$JH"'
@@ -140,9 +177,38 @@ if ! grep -qF "$MARK" "$HOME/.bashrc" 2>/dev/null; then
   ok "Android environment added to ~/.bashrc"
 fi
 
+# ── 4) Optional on-device build ─────────────────────────────────────────────
+SDK_DIR=""
+for d in "${ANDROID_HOME:-}" "$PREFIX/opt/android-sdk" "$HOME/android-sdk"; do
+  [ -n "$d" ] && [ -d "$d" ] && SDK_DIR="$d" && break
+done
+
+if [ -n "$MISSING" ]; then
+  say ""
+  warn "Some packages are still missing:${MISSING}"
+  say "  Retry with:  ${c_dim}pkg install$MISSING${c_off}"
+  say "  If openjdk-21 is not on your mirror, install ${c_dim}openjdk-17${c_off} instead."
+  say "  The console still works without them."
+fi
+
 say ""
 say "${c_grn}${c_bold}Setup complete ✅${c_off}"
 say ""
 say "Now run:  ${c_bold}$CMD_NAME${c_off}"
 say "${c_dim}The menu offers two options: run the console, or build the APK.${c_off}"
+
+if [ -z "$SDK_DIR" ]; then
+  say ""
+  say "${c_bold}About the on-device APK build${c_off}"
+  say "  Termux has no official 'android-sdk' package, so no SDK is installed yet."
+  say "  Building on the phone is optional — pick one:"
+  say "    1) Let GitHub build it: repo → Actions → 'Deploy & APK Release' → Run workflow."
+  say "       The APK lands in Releases; install it and the console works right away."
+  say "    2) Install an SDK yourself (developer.android.com/studio → Command-line tools only):"
+  say "       ${c_dim}unzip commandlinetools-linux-*.zip -d ~/android-sdk${c_off}"
+  say "       ${c_dim}mv ~/android-sdk/cmdline-tools ~/android-sdk/latest${c_off}"
+  say "       ${c_dim}mkdir -p ~/android-sdk/cmdline-tools${c_off}"
+  say "       ${c_dim}mv ~/android-sdk/latest ~/android-sdk/cmdline-tools/latest${c_off}"
+  say "       Then run ${c_dim}$CMD_NAME${c_off} → option 2; it downloads platform-tools and build-tools."
+fi
 say ""

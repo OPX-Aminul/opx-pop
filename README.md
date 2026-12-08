@@ -179,7 +179,7 @@ Useful environment variables:
 | `OPXPOP_HOME=~/src/opx-pop` | Use a different checkout. |
 | `OPXPOP_SKIP_PKG=1` | Skip the package-install step (already installed). |
 
-The first APK build downloads Gradle and Android dependencies and takes roughly 10–20 minutes.
+The first APK build downloads Gradle and Android dependencies and takes roughly 10–20 minutes. It needs a JDK and an Android SDK on the phone; if you would rather not set those up, run the **Deploy & APK Release** workflow in GitHub Actions and install the APK it publishes — the rest of this section still applies to the console.
 Later builds are much faster.
 
 ---
@@ -357,7 +357,9 @@ All routes are served by the Worker. Admin routes require access per `OPEN_ACCES
 | Photos never arrive | Camera permission denied, or another app is holding the camera. Translating "screen" screenshots still work. |
 | Gallery is empty | Tap the sync icon in the Gallery app bar; thumbnails are uploaded in batches. |
 | `Unauthorized` from the API | `OPEN_ACCESS` is off and the session expired — sign in again from the console. |
-| APK build fails in Termux | Run `opx-pop` again and read the first error; usually a missing package (`pkg install openjdk-21 android-sdk`) or a token without D1/R2 permission. |
+| APK build fails in Termux | Read the first error. Usual causes: a missing JDK (`pkg install openjdk-21`, or `openjdk-17`), no Android SDK on the phone (see below), or a token without D1/R2 permission. |
+| `pkg install` fails for every package | You are probably root inside Termux — apt is blocked under root. Leave `su` and run as the normal Termux user. |
+| *“`android-sdk` was not installed”* | Termux has no official `android-sdk` package, so that warning is expected. Either let GitHub Actions build the APK, or install Google's command-line tools under `~/android-sdk` and export `ANDROID_HOME`. The console works without either. |
 | Worker deploy fails on R2 | Activate R2 once in the Cloudflare dashboard. |
 | Panel loads but shows nothing | Wrong Worker URL in `web/config.js`, or the Worker is on a different account. |
 

@@ -195,6 +195,12 @@ deploy_worker() {
 # ── Android toolchain ───────────────────────────────────────────────────────
 setup_android_env() {
   if [ "$PLATFORM" = "termux" ]; then
+    if [ -z "${ANDROID_HOME:-}" ]; then
+      local d
+      for d in "$PREFIX/opt/android-sdk" "$HOME/android-sdk"; do
+        [ -d "$d" ] && export ANDROID_HOME="$d" && break
+      done
+    fi
     export ANDROID_HOME="${ANDROID_HOME:-$PREFIX/opt/android-sdk}"
     export ANDROID_SDK_ROOT="$ANDROID_HOME"
     if [ -z "${JAVA_HOME:-}" ] && [ -d "$PREFIX/lib/jvm" ]; then
@@ -215,8 +221,11 @@ setup_android_env() {
     fi
   fi
 
-  need_cmd java || die "Java missing — run: pkg install openjdk-21"
-  [ -d "${ANDROID_HOME:-}" ] || die "Android SDK missing — run: pkg install android-sdk"
+  need_cmd java || die "Java missing — run: pkg install openjdk-21 (or openjdk-17)"
+  [ -d "${ANDROID_HOME:-}" ] || die "No Android SDK at \$ANDROID_HOME.
+  Building on the phone is optional. Either let GitHub build the APK
+  (repo → Actions → 'Deploy & APK Release' → Run workflow), or install the SDK
+  under ~/android-sdk and run this again. The console (option 1) needs neither."
 
   # The app compiles against API 34; fetch the platform if it is not installed yet.
   if [ ! -d "$ANDROID_HOME/platforms/android-34" ]; then
