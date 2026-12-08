@@ -162,6 +162,16 @@ A menu appears:
 | **2 — Build the app (APK)** | The first run asks for your Cloudflare **API token** (hidden) and then your **account ID**, verifies both, and saves them. After that it never asks again: it creates/reuses D1 + R2, deploys the Worker, records its URL, then builds the APK at `~/OPXPop.apk` and offers to install it. |
 | **3 — Saved credentials (change / erase)** | Shows what is stored in `~/.config/opx-pop/config.env` (mode 600, never leaves the phone). `c` changes the token and account (one prompt after the other), `u` sets the Worker URL by hand, `d` erases everything. |
 
+### Termux only, without GitHub Actions
+
+You do not need CI at all. Option **2** does the whole backend from the phone with `curl` and `jq`:
+
+- creates (or reuses) the D1 database and the R2 bucket through the Cloudflare REST API — no `npm`, no `wrangler`, no native binaries;
+- uploads the Worker script through the same API, enables its `*.workers.dev` address and stores it, so the console finds it by itself;
+- then builds the APK if a JDK and an Android SDK are present on the phone.
+
+Two things still need the network but not GitHub: the one-line installer (it clones the repo) and the APK build's Gradle dependencies. Static panel files are not part of an API upload, so **option 1** serves the console from the phone itself — which is exactly what you want in a Termux-only setup.
+
 ### Where the Worker URL comes from
 
 You never have to hunt for it — the phone stores it the moment it is known. If you do need it:

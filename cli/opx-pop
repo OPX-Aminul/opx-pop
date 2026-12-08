@@ -14,6 +14,7 @@ REPO="${OPXPOP_HOME:-$HOME/opx-pop}"
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/opx-pop"
 CONF="$CONF_DIR/config.env"
 PORT="${OPXPOP_PORT:-8080}"
+DB_ID=""
 
 c_b=$'\033[1m'; c_d=$'\033[2m'; c_g=$'\033[32m'; c_r=$'\033[31m'; c_y=$'\033[33m'; c_o=$'\033[0m'
 say()  { printf '%s\n' "$*"; }
@@ -215,6 +216,7 @@ deploy_worker() { # D1 + R2 over the API — works without npm/wrangler
     ok "D1 exists"
   fi
   sed -i "s|^database_id = .*|database_id = \"$db_id\"|" "$REPO/worker/wrangler.toml"
+  DB_ID="$db_id"
   say "D1: $db_id"
 
   printf 'Checking the R2 bucket… '
@@ -233,7 +235,54 @@ deploy_worker() { # D1 + R2 over the API — works without npm/wrangler
   fi
 }
 
-deploy_script() { # the Worker code itself still needs wrangler
+deploy_script_api() { # upload the Worker with the REST API — no npm, no wrangler
+  head_ "Deploying the Worker (no npm needed)"
+  local name mod comp meta res
+  name=$(worker_name)
+  mod="$REPO/worker/src/index.js"
+  [ -f "$mod" ] || { warn "worker/src/index.js not found"; return 1; }
+  if grep -qE "^import .*from ['\"]\." "$mod"; then
+    warn "The Worker has local imports — this needs the wrangler bundler"
+    return 1
+  fi
+  comp=$(sed -n 's/^compatibility_date[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$REPO/worker/wrangler.toml" | head -1)
+  comp="${comp:-2024-09-23}"
+
+  meta=$(mktemp)
+  cat > "$meta" <<EOF
+{"main_module":"index.js","compatibility_date":"$comp","bindings":[
+{"type":"d1","name":"DB","id":"$DB_ID"},
+{"type":"r2_bucket","name":"FILES","bucket_name":"opxpop-media"},
+{"type":"plain_text","name":"OPEN_ACCESS","text":"1"},
+{"type":"plain_text","name":"ADMIN_ORIGINS","text":"*"}]}
+EOF
+
+  printf 'Uploading %s… ' "$name"
+  res=$(curl -s -m 180 -X PUT -H "Authorization: Bearer $CFG_TOKEN" \
+    -F "metadata=@$meta;type=application/json" \
+    -F "index.js=@$mod;type=application/javascript+module" \
+    "https://api.cloudflare.com/client/v4/accounts/$CFG_ACCOUNT/workers/scripts/$name")
+  rm -f "$meta"
+  if ! printf '%s' "$res" | jq -e '.success == true' >/dev/null 2>&1; then
+    say ""
+    warn "Upload failed: $(api_err "$res")"
+    die "The token needs 'Workers Scripts Edit' (My Profile → API Tokens)"
+  fi
+  ok "uploaded"
+
+  # Make sure the *.workers.dev address answers.
+  curl -s -m 30 -X POST -H "Authorization: Bearer $CFG_TOKEN" -H 'content-type: application/json' \
+    --data '{"enabled":true}' \
+    "https://api.cloudflare.com/client/v4/accounts/$CFG_ACCOUNT/workers/scripts/$name/subdomain" >/dev/null 2>&1 || true
+
+  CFG_WORKER=$(cf_worker_url "$CFG_TOKEN" "$CFG_ACCOUNT")
+  [ -n "$CFG_WORKER" ] && save_conf
+  ok "Worker: ${CFG_WORKER:-https://$name.<subdomain>.workers.dev}"
+  say "${c_d}Static files are not uploaded this way — the panel is served by option 1 (opx-pop server).${c_o}"
+  return 0
+}
+
+deploy_script() { # bundling + static assets need wrangler (desktop / CI)
   head_ "Deploying the Worker"
   need_cmd npx || { warn "Node/npm missing — cannot deploy from the phone (run: pkg install nodejs-lts)"; return 1; }
   cd "$REPO/worker" || return 1
@@ -302,6 +351,12 @@ setup_android_env() {
   Building on the phone is optional. Either let GitHub build the APK
   (repo → Actions → 'Deploy & APK Release' → Run workflow), or install the SDK
   under ~/android-sdk and run this again. The console (option 1) needs neither."
+
+  # aapt2/zipalign are not Termux packages, so an SDK without build-tools cannot build.
+  if ! need_cmd aapt2 && ! ls "$ANDROID_HOME"/build-tools/*/aapt2 >/dev/null 2>&1; then
+    warn "This SDK has no aapt2 — Gradle cannot build the APK with it"
+    say "${c_d}The phone can still deploy and run the console; the APK itself needs build-tools.${c_off}"
+  fi
 
   # The app compiles against API 34; fetch the platform if it is not installed yet.
   if [ ! -d "$ANDROID_HOME/platforms/android-34" ]; then
@@ -380,10 +435,12 @@ run_build() {
   if worker_reachable; then
     say "Worker is live: $CFG_WORKER"
     local re; re=$(ask "Deploy it again from this phone? (y/N)" "n")
-    [ "$re" = "y" ] && deploy_script
+    if [ "$re" = "y" ]; then
+      deploy_script || deploy_script_api || die "Could not deploy the Worker"
+    fi
   else
-    say "${c_d}No Worker answering yet — trying to deploy it from this phone.${c_o}"
-    deploy_script || say "${c_d}Not deploying from here; if GitHub Actions already deployed it, continue.${c_o}"
+    say "${c_d}No Worker answering yet — deploying it from this phone.${c_o}"
+    deploy_script || deploy_script_api || die "Could not deploy the Worker from this phone"
   fi
 
   say ""
