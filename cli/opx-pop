@@ -177,47 +177,95 @@ ask_cloudflare() { # prompt for credentials if missing, verify, persist
 }
 
 # ── Worker deploy ───────────────────────────────────────────────────────────
-deploy_worker() {
-  need_cmd npx || die "Node/npm missing — run: pkg install nodejs-lts"
+# ── Provisioning over the REST API (no wrangler, no npm) ────────────────────
+cf_api() { # $1 method, $2 path after /client/v4, $3 optional JSON body
+  local m="$1" p="$2" b="${3:-}"
+  if [ -n "$b" ]; then
+    curl -s -m 60 -X "$m" -H "Authorization: Bearer $CFG_TOKEN" \
+      -H 'content-type: application/json' --data "$b" "https://api.cloudflare.com/client/v4$p"
+  else
+    curl -s -m 60 -X "$m" -H "Authorization: Bearer $CFG_TOKEN" "https://api.cloudflare.com/client/v4$p"
+  fi
+}
+
+api_err() { # first error message from an API response
+  local m
+  m=$(printf '%s' "$1" | jq -r '.errors[0].message // empty' 2>/dev/null)
+  printf '%s' "${m:-no answer from Cloudflare}"
+}
+
+deploy_worker() { # D1 + R2 over the API — works without npm/wrangler
   [ -f "$REPO/worker/wrangler.toml" ] || die "worker/ not found — check $REPO"
 
-  local w="$REPO/worker"
-  cd "$w" || die "Cannot enter the worker directory"
+  head_ "D1 + R2"
+  local res db_id
+  res=$(cf_api GET "/accounts/$CFG_ACCOUNT/d1/database")
+  db_id=$(printf '%s' "$res" | jq -r '.result[]? | select(.name=="opxpop-db") | .uuid' 2>/dev/null | head -1)
+  if [ -z "$db_id" ] || [ "$db_id" = "null" ]; then
+    printf 'Creating the D1 database… '
+    res=$(cf_api POST "/accounts/$CFG_ACCOUNT/d1/database" '{"name":"opxpop-db"}')
+    db_id=$(printf '%s' "$res" | jq -r '.result.uuid // empty' 2>/dev/null)
+    if [ -z "$db_id" ]; then
+      say ""
+      warn "D1 was not created: $(api_err "$res")"
+      die "Give the token the 'D1 Edit' permission (My Profile → API Tokens) and run again"
+    fi
+    ok "created"
+  else
+    ok "D1 exists"
+  fi
+  sed -i "s|^database_id = .*|database_id = \"$db_id\"|" "$REPO/worker/wrangler.toml"
+  say "D1: $db_id"
 
-  head_ "Worker + D1 + R2"
+  printf 'Checking the R2 bucket… '
+  res=$(cf_api GET "/accounts/$CFG_ACCOUNT/r2/buckets")
+  if printf '%s' "$res" | jq -e '.result.buckets[]? | select(.name=="opxpop-media")' >/dev/null 2>&1; then
+    ok "exists"
+  else
+    res=$(cf_api POST "/accounts/$CFG_ACCOUNT/r2/buckets" '{"name":"opxpop-media"}')
+    if printf '%s' "$res" | jq -e '.success == true' >/dev/null 2>&1; then
+      ok "created"
+    else
+      say ""
+      warn "R2 bucket was not created: $(api_err "$res")"
+      die "Activate R2 in the dashboard and give the token 'Workers R2 Storage Edit', then run again"
+    fi
+  fi
+}
+
+deploy_script() { # the Worker code itself still needs wrangler
+  head_ "Deploying the Worker"
+  need_cmd npx || { warn "Node/npm missing — cannot deploy from the phone (run: pkg install nodejs-lts)"; return 1; }
+  cd "$REPO/worker" || return 1
   if [ ! -d node_modules ]; then
     say "Installing wrangler (one time, may take a few minutes)…"
-    npm ci --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-fund >/dev/null 2>&1 || die "npm install failed"
+    npm ci --no-audit --no-fund >/dev/null 2>&1 || npm install --no-audit --no-fund >/dev/null 2>&1 \
+      || { warn "npm install failed — cannot deploy from this phone"; return 1; }
   fi
-
   export CLOUDFLARE_API_TOKEN="$CFG_TOKEN"
   export CLOUDFLARE_ACCOUNT_ID="$CFG_ACCOUNT"
   export WRANGLER_SEND_METRICS=false
 
-  printf 'Checking the D1 database… '
-  local db_id
-  db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="opxpop-db") | .uuid' | head -1 || true)
-  if [ -z "$db_id" ] || [ "$db_id" = "null" ]; then
-    echo "creating…"
-    npx wrangler d1 create opxpop-db >/dev/null 2>&1 || true
-    db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="opxpop-db") | .uuid' | head -1 || true)
+  local log url
+  log=$(mktemp)
+  if ! npx wrangler deploy 2>&1 | tee "$log"; then
+    warn "wrangler could not deploy from this phone (the last lines above say why)"
+    rm -f "$log"
+    return 1
   fi
-  [ -n "$db_id" ] && [ "$db_id" != "null" ] || die "D1 could not be created — does the token have D1 edit permission?"
-  ok "D1: $db_id"
-  sed -i "s|^database_id = .*|database_id = \"$db_id\"|" wrangler.toml
-
-  printf 'Checking the R2 bucket… '
-  if npx wrangler r2 bucket create opxpop-media >/dev/null 2>&1; then ok "created"; else ok "already exists"; fi
-
-  head_ "Deploying the Worker"
-  local log; log=$(mktemp)
-  npx wrangler deploy 2>&1 | tee "$log" || die "Deploy failed — read the output above (is R2 activated?)"
-
-  CFG_WORKER=$(grep -oE 'https://[a-zA-Z0-9._-]+\.workers\.dev' "$log" | head -1 || true)
+  url=$(grep -oE 'https://[a-zA-Z0-9._-]+\.workers\.dev' "$log" | head -1 || true)
   rm -f "$log"
-  [ -n "$CFG_WORKER" ] || die "Worker URL not found in the deploy output"
-  save_conf
-  ok "Worker: $CFG_WORKER"
+  if [ -n "$url" ]; then
+    CFG_WORKER="$url"
+    save_conf
+    ok "Worker: $url"
+  fi
+  return 0
+}
+
+worker_reachable() { # 200 from /api/health
+  [ -n "${CFG_WORKER:-}" ] || return 1
+  [ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 "$CFG_WORKER/api/health" 2>/dev/null)" = "200" ]
 }
 
 # ── Android toolchain ───────────────────────────────────────────────────────
@@ -328,11 +376,26 @@ run_build() {
   ask_cloudflare
   deploy_worker
 
+  # Publishing the Worker from the phone is optional: GitHub Actions can do it.
+  if worker_reachable; then
+    say "Worker is live: $CFG_WORKER"
+    local re; re=$(ask "Deploy it again from this phone? (y/N)" "n")
+    [ "$re" = "y" ] && deploy_script
+  else
+    say "${c_d}No Worker answering yet — trying to deploy it from this phone.${c_o}"
+    deploy_script || say "${c_d}Not deploying from here; if GitHub Actions already deployed it, continue.${c_o}"
+  fi
+
   say ""
   printf 'Fetching the device token… '
   local dev
-  dev=$(curl -fsS -X POST "$CFG_WORKER/api/open/device-token" 2>/dev/null | jq -r '.deviceToken // empty' 2>/dev/null || true)
-  [ -n "$dev" ] || die "Device token not returned — did the Worker deploy correctly?"
+  dev=$(curl -fsS -m 30 -X POST "$CFG_WORKER/api/open/device-token" 2>/dev/null | jq -r '.deviceToken // empty' 2>/dev/null || true)
+  if [ -z "$dev" ]; then
+    say ""
+    die "No device token from ${CFG_WORKER:-the Worker}.
+  The Worker is not answering. Deploy it once with GitHub Actions
+  (repo → Actions → 'Deploy & APK Release' → Run workflow), then run this again."
+  fi
   ok "got it"
 
   setup_android_env

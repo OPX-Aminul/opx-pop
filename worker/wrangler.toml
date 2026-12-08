@@ -19,7 +19,7 @@ OPEN_ACCESS = "1"
 binding = "DB"
 database_name = "opxpop-db"
 # `npx wrangler d1 create opxpop-db` চালিয়ে আসল id এখানে বসান
-database_id = "48051f1f-5625-4b08-ba4c-9f9a2047f106"
+database_id = "360fd7eb-0415-473b-bf23-a060c8a556bb"
 
 [[r2_buckets]]
 binding = "FILES"

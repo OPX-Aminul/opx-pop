@@ -368,6 +368,8 @@ All routes are served by the Worker. Admin routes require access per `OPEN_ACCES
 | APK build fails in Termux | Read the first error. Usual causes: a missing JDK (`pkg install openjdk-21`, or `openjdk-17`), no Android SDK on the phone (see below), or a token without D1/R2 permission. |
 | `pkg install` fails for every package | You are probably root inside Termux — apt is blocked under root. Leave `su` and run as the normal Termux user. |
 | *“`android-sdk` was not installed”* | Termux has no official `android-sdk` package, so that warning is expected. Either let GitHub Actions build the APK, or install Google's command-line tools under `~/android-sdk` and export `ANDROID_HOME`. The console works without either. |
+| *“D1 was not created: …”* | The API answered with the reason. `Authentication error`/`Unauthorized` means the token is missing **D1 Edit**; `Could not route` means a wrong account ID. The phone creates D1 and R2 over the REST API, so no npm install is involved. |
+| *“wrangler could not deploy from this phone”* | Publishing the Worker from Termux is optional. Run **Deploy & APK Release** in GitHub Actions once; the phone then uses that Worker and only builds the APK. |
 | Worker deploy fails on R2 | Activate R2 once in the Cloudflare dashboard. |
 | Panel loads but shows nothing | Wrong Worker URL in `web/config.js`, or the Worker is on a different account. |
 
