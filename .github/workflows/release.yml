@@ -165,6 +165,8 @@ jobs:
           java-version: "17"
 
       - uses: android-actions/setup-android@v3
+        with:
+          android-version: "34"
 
       - uses: gradle/actions/setup-gradle@v3
 
