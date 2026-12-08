@@ -147,10 +147,10 @@ jobs:
           # প্যানেলটা Worker URL জানে, তাই পাসওয়ার্ড বা সেটআপ ছাড়াই সোজা কাজ করে
           printf 'window.GHORCAM_API = "%s";\n' "$WORKER_URL" > web/config.js
 
-          npx --yes wrangler@3 pages project create "$PAGES_PROJECT" \
+          npx --yes wrangler@4 pages project create "$PAGES_PROJECT" \
             --production-branch main >/dev/null 2>&1 || echo "Pages প্রজেক্ট আগেই আছে"
 
-          npx --yes wrangler@3 pages deploy web \
+          npx --yes wrangler@4 pages deploy web \
             --project-name "$PAGES_PROJECT" \
             --branch main \
             --commit-dirty=true 2>&1 | tee /tmp/pages.log
@@ -159,7 +159,7 @@ jobs:
           echo "url=https://$PAGES_PROJECT.pages.dev" >> "$GITHUB_OUTPUT"
 
       - name: 5) JDK 17 + Android SDK
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -168,7 +168,7 @@ jobs:
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0"
 
-      - uses: gradle/actions/setup-gradle@v3
+      - uses: gradle/actions/setup-gradle@v4
 
       - name: 6) APK বিল্ড (সার্ভার URL + টোকেন ভেতরে বসানো)
         working-directory: android

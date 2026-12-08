@@ -928,7 +928,9 @@ class CamService : Service() {
             throw IllegalStateException("মাইক পারমিশন নেই")
         }
         val file = File(cacheDir, "audio_${System.currentTimeMillis()}.m4a")
-        val recorder = MediaRecorder()
+        // Android 12+ এ context দিতে হয়; পুরোনো ভার্সনের জন্য পুরোনো constructor
+        @Suppress("DEPRECATION")
+        val recorder = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this@CamService) else MediaRecorder()
         try {
             recorder.setAudioSource(MediaRecorder.AudioSource.MIC)
             recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
