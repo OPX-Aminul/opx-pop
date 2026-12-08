@@ -95,7 +95,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          # Wrangler 4-এর জন্য Node 22.12+ দরকার
+          node-version: "22"
 
       - name: 2) D1 + R2 সেটআপ এবং Worker ডিপ্লয়
         id: deploy
