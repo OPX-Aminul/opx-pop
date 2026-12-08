@@ -119,9 +119,11 @@ object GallerySync {
                             advance(dateSec)
                             onProgress("গ্যালারি: $uploaded টি থাম্বনেইল পাঠানো হয়েছে…")
                         } else {
-                            // ইন্টারনেট/সার্ভার সমস্যা — watermark এগোবে না, এই কালেকশন থামি
+                            // ইন্টারনেট/সার্ভার সমস্যা — watermark এগোবে না, পুরো সিঙ্ক থামি
+                            // (নাহলে পরের কালেকশনেও একই ব্যর্থ চেষ্টা চলতে থাকবে)
                             failed++
                             AppLog.add("থাম্বনেইল পাঠানো যায়নি ($name): $err")
+                            exhausted = true
                             break
                         }
                     } finally {

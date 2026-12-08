@@ -1376,6 +1376,9 @@ async function handleApi(req, env, url) {
       } catch (_) {
         /* পুরোনো ফাইল থাকলে থাক */
       }
+      // সারিটা মুছে ফেলা হয়, নাহলে পরের বার আবার এই একই ১০টা সারি উঠে আসে
+      // আর তার পরের পুরোনো ফাইলগুলো কোনোদিন R2 থেকে মুছত না।
+      await env.DB.prepare('DELETE FROM commands WHERE id = ?1').bind(row.id).run().catch(() => {});
     }
 
     const id = crypto.randomUUID();
@@ -1417,6 +1420,7 @@ async function handleApi(req, env, url) {
       } catch (_) {
         /* পুরোনো ফাইল থাকলে থাক */
       }
+      await env.DB.prepare('DELETE FROM commands WHERE id = ?1').bind(row.id).run().catch(() => {});
     }
 
     const id = crypto.randomUUID();
@@ -1546,6 +1550,10 @@ async function deviceThumbUpload(req, env, url, now) {
 
   const deviceMediaId = String(url.searchParams.get('deviceMediaId') || '').slice(0, 80);
   if (!deviceMediaId) return json({ error: 'missing_device_media_id' }, 400, req, env);
+
+  // থাম্বনেইল ছোট (কয়েক কিলোবাইট) — বড় কিছু এলে R2 ভরে যাওয়ার আগেই আটকানো হয়
+  const thumbLen = Number(req.headers.get('content-length') || 0);
+  if (thumbLen > 8 * 1024 * 1024) return json({ error: 'too_large' }, 413, req, env);
 
   const name = String(url.searchParams.get('name') || '').slice(0, 200);
   const origMime = String(
