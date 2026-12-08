@@ -1,5 +1,5 @@
 /**
- * GhorCam backend — Cloudflare Worker + D1 + R2
+ * OPXPop backend — Cloudflare Worker + D1 + R2
  *
  * Roles
  *  - Admin (web panel):  Authorization: Bearer <token>   (or ?t=<token> for <img>/<video> src)
@@ -1700,9 +1700,9 @@ async function readJson(req) {
 const LANDING = `<!doctype html>
 <html lang="bn"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GhorCam API</title>
+<title>OPXPop API</title>
 <style>body{font-family:system-ui,sans-serif;background:#0d1117;color:#e6edf3;padding:40px;line-height:1.6}
 code{background:#161b22;padding:2px 6px;border-radius:6px}</style></head>
-<body><h1>GhorCam API চলছে ✅</h1>
+<body><h1>OPXPop API চলছে ✅</h1>
 <p>অ্যাডমিন প্যানেল আলাদা ওয়েবসাইট হিসেবে হোস্ট করুন (<code>web/</code> ফোল্ডার) অথবা এই Worker-এ ASSETS বাইন্ডিং দিয়ে deploy করুন।</p>
 <p>হেলথ: <code>/api/health</code></p></body></html>`;

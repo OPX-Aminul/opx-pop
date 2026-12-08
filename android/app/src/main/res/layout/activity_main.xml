@@ -69,7 +69,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="#121820"
-            android:hint="https://gharcam-api.xxx.workers.dev"
+            android:hint="https://opxpop-api.xxx.workers.dev"
             android:inputType="textUri"
             android:padding="13dp"
             android:singleLine="true"
@@ -209,7 +209,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="ফোনের Settings → Accessibility-তে ঘর ক্যামেরা একবার চালু করলেই হবে (Android 11+)। এরপর প্যানেলে স্ক্রিনে ঢুকে যতবার খুশি স্ক্রিনশট নিতে পারবেন।"
+            android:text="ফোনের Settings → Accessibility-তে OPX Pop একবার চালু করলেই হবে (Android 11+)। এরপর প্যানেলে স্ক্রিনে ঢুকে যতবার খুশি স্ক্রিনশট নিতে পারবেন।"
             android:textColor="#6F8296"
             android:textSize="11sp" />
 

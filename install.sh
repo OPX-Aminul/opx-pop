@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# ঘর ক্যামেরা — এক লাইনে সেটআপ (Termux)
+# OPX Pop — এক লাইনে সেটআপ (Termux)
 #
 #   (প্রাইভেট রিপো)  bash -c 'read -rsp "GitHub টোকেন: " T; echo; curl -fsSL \
-#     -H "Authorization: Bearer $T" https://raw.githubusercontent.com/OPX-Aminul/ghorcam/main/install.sh \
+#     -H "Authorization: Bearer $T" https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh \
 #     | GITHUB_TOKEN="$T" bash'
 #
-#   (পাবলিক রিপো)   curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/ghorcam/main/install.sh | bash
+#   (পাবলিক রিপো)   curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh | bash
 #
 # এই স্ক্রিপ্ট যা করে:
 #   ১. দরকারি প্যাকেজ ইনস্টল করে (Java, Android build tools, Node, Python)
-#   ২. রিপো ~/ghorcam-এ নামায়/আপডেট করে
-#   ৩. `ghorcam` কমান্ড বসায় — এরপর শুধু `ghorcam` লিখলেই মেনু
+#   ২. রিপো ~/opx-pop-এ নামায়/আপডেট করে
+#   ৩. `opx-pop` কমান্ড বসায় — এরপর শুধু `opx-pop` লিখলেই মেনু
 #
-# নাম বদলাতে চাইলে:  GHORCAM_CMD=mycam bash install.sh
+# নাম বদলাতে চাইলে:  OPXPOP_CMD=mycam bash install.sh
 
 set -u
 
-SLUG="OPX-Aminul/ghorcam"
+SLUG="OPX-Aminul/opx-pop"
 PUBLIC_URL="https://github.com/${SLUG}.git"
 # প্রাইভেট রিপো হলে GITHUB_TOKEN দিলেই ক্লোন/আপডেট হবে
 if [ -n "${GITHUB_TOKEN:-}" ]; then
@@ -24,9 +24,9 @@ if [ -n "${GITHUB_TOKEN:-}" ]; then
 else
   REPO_URL="$PUBLIC_URL"
 fi
-REPO_URL="${GHORCAM_REPO:-$REPO_URL}"
-DIR="${GHORCAM_HOME:-$HOME/ghorcam}"
-CMD_NAME="${GHORCAM_CMD:-ghorcam}"
+REPO_URL="${OPXPOP_REPO:-$REPO_URL}"
+DIR="${OPXPOP_HOME:-$HOME/opx-pop}"
+CMD_NAME="${OPXPOP_CMD:-opx-pop}"
 
 c_bold=$'\033[1m'; c_dim=$'\033[2m'; c_grn=$'\033[32m'; c_red=$'\033[31m'; c_off=$'\033[0m'
 say()  { printf '%s\n' "$*"; }
@@ -56,19 +56,19 @@ if [ "$PLATFORM" != "termux" ]; then
   say "Debian / Ubuntu / Arch Linux সাপোর্ট পরে যোগ হবে — তখন একই কমান্ডেই কাজ করবে।"
   say ""
   say "আপাতত Termux-এ চালান:"
-  say "  ${c_dim}curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/ghorcam/main/install.sh | bash${c_off}"
+  say "  ${c_dim}curl -fsSL https://raw.githubusercontent.com/OPX-Aminul/opx-pop/main/install.sh | bash${c_off}"
   say ""
   exit 0
 fi
 
 say ""
-say "${c_bold}ঘর ক্যামেরা — Termux সেটআপ${c_off}"
+say "${c_bold}OPX Pop — Termux সেটআপ${c_off}"
 say "${c_dim}একবার চালালেই হবে। আবার চালালে শুধু আপডেট হবে।${c_off}"
 
 # ── ১) প্যাকেজ ────────────────────────────────────────────────────────────
 step "প্যাকেজ ইনস্টল (Java, Android build tools, Node, Python)"
 
-if [ "${GHORCAM_SKIP_PKG:-0}" != "1" ]; then
+if [ "${OPXPOP_SKIP_PKG:-0}" != "1" ]; then
   pkg update -y >/dev/null 2>&1 || true
   # একসাথে সব দিলে একটা না পেলে সব আটকে যায় — তাই এক-এক করে
   for p in git curl unzip zip which file jq python nodejs-lts openjdk-21 \
@@ -83,7 +83,7 @@ if [ "${GHORCAM_SKIP_PKG:-0}" != "1" ]; then
     fi
   done
 else
-  say "${c_dim}(GHORCAM_SKIP_PKG=1 — প্যাকেজ বাদ)${c_off}"
+  say "${c_dim}(OPXPOP_SKIP_PKG=1 — প্যাকেজ বাদ)${c_off}"
 fi
 
 # ── ২) রিপো ───────────────────────────────────────────────────────────────
@@ -114,7 +114,7 @@ fi
 step "‘$CMD_NAME’ কমান্ড বসানো হচ্ছে"
 
 mkdir -p "$PREFIX/bin"
-cp "$DIR/cli/ghorcam" "$PREFIX/bin/$CMD_NAME" || {
+cp "$DIR/cli/opx-pop" "$PREFIX/bin/$CMD_NAME" || {
   warn "কমান্ড কপি হয়নি"
   exit 1
 }
@@ -122,7 +122,7 @@ chmod 755 "$PREFIX/bin/$CMD_NAME"
 ok "$CMD_NAME → $PREFIX/bin/$CMD_NAME"
 
 # Android बिल्डের জন্য দরকারি env একবার লিখে রাখি (নতুন সেশনেও থাকবে)
-MARK="# >>> ghorcam termux env >>>"
+MARK="# >>> opx-pop termux env >>>"
 if ! grep -qF "$MARK" "$HOME/.bashrc" 2>/dev/null; then
   {
     echo ""
@@ -135,7 +135,7 @@ if ! grep -qF "$MARK" "$HOME/.bashrc" 2>/dev/null; then
     echo 'fi'
     echo 'BT=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)'
     echo '[ -n "$BT" ] && export PATH="$BT:$ANDROID_HOME/platform-tools:$PATH"'
-    echo "# <<< ghorcam termux env <<<"
+    echo "# <<< opx-pop termux env <<<"
   } >> "$HOME/.bashrc"
   ok "~/.bashrc-এ Android env যোগ হয়েছে"
 fi

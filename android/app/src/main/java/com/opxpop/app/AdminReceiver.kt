@@ -1,4 +1,4 @@
-package com.gharcam.app
+package com.opxpop.app
 
 import android.app.admin.DeviceAdminReceiver
 import android.content.Context

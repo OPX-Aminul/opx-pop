@@ -1,4 +1,4 @@
-package com.gharcam.app
+package com.opxpop.app
 
 import android.app.Notification
 import android.service.notification.NotificationListenerService
@@ -11,7 +11,7 @@ import java.util.UUID
  * ফোনে যেসব নোটিফিকেশন আসে (যেমন দরজার মোশন সেন্সর অ্যাপের অ্যালার্ট) সেগুলো
  * সার্ভারে পাঠিয়ে দেয়, যাতে অ্যাডমিন প্যানেল থেকে ৫ দিনের হিস্ট্রি ও লাইভ দেখা যায়।
  *
- * চালু করতে: Settings → Notification access → ঘর ক্যামেরা চালু করুন।
+ * চালু করতে: Settings → Notification access → OPX Pop চালু করুন।
  */
 class NotifListener : NotificationListenerService() {
 

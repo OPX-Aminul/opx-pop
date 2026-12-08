@@ -127,7 +127,7 @@ function check(name, cond, extra) {
 }
 
 const env = { DB: new D1(), FILES: new R2(), ADMIN_ORIGINS: '*' };
-const BASE = 'https://gharcam.test';
+const BASE = 'https://opxpop.test';
 
 async function call(path, { method = 'GET', token, device, body, headers = {} } = {}) {
   const h = { ...headers };
@@ -336,7 +336,7 @@ check('unknown api path (admin gate) = 401', r.status === 401, r.status);
 r = await call('/api/nope', { token: newToken });
 check('unknown admin path = 404', r.status === 404, r.status);
 r = await call('/');
-check('non-api path serves landing page', r.status === 200 && r.text.includes('GhorCam API'), r.status);
+check('non-api path serves landing page', r.status === 200 && r.text.includes('OPXPop API'), r.status);
 
 console.log('\n7. notifications (door sensor)');
 const nowTs = Date.now();
@@ -1075,7 +1075,7 @@ r = await call('/api/device/command/' + keysCmd.id + '/complete', {
 check('keys command completed', r.status === 200, r.json);
 
 const keyItems = [
-  { text: 'দরজায় কেউ এসেছে', at: Date.now(), app: 'com.ghorcam' },
+  { text: 'দরজায় কেউ এসেছে', at: Date.now(), app: 'com.opx-pop' },
   { text: 'Password123', at: Date.now(), app: 'com.whatsapp', sent: true },
 ];
 r = await call('/api/device/keys', {

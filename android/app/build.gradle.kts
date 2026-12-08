@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.gharcam.app"
+    namespace = "com.opxpop.app"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.gharcam.app"
+        applicationId = "com.opxpop.app"
         minSdk = 24
         targetSdk = 34
         versionCode = 2
@@ -16,8 +16,8 @@ android {
 
         // ওয়ার্কফ্লো বিল্ডের সময় সার্ভার URL ও ডিভাইস টোকেন APK-তে বসিয়ে দেয়,
         // তাই ফোনে কিছু লিখতে বা কপি করতে হয় না।
-        val apiUrl = (project.findProperty("ghorcam.server") as String?).orEmpty()
-        val apiToken = (project.findProperty("ghorcam.token") as String?).orEmpty()
+        val apiUrl = (project.findProperty("opx-pop.server") as String?).orEmpty()
+        val apiToken = (project.findProperty("opx-pop.token") as String?).orEmpty()
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
         buildConfigField("String", "API_TOKEN", "\"$apiToken\"")
     }
@@ -30,7 +30,7 @@ android {
         create("release") {
             // রিপোতে রাখা স্থায়ী keystore — প্রতিবার একই সাইনেচার হবে,
             // তাই ফোনে নতুন APK আপডেট হিসেবে ইনস্টল হবে।
-            val ks = rootProject.file("keystore/ghorcam.jks")
+            val ks = rootProject.file("keystore/opx-pop.jks")
             if (ks.exists()) {
                 storeFile = ks
                 storePassword = "ghorcam123"
@@ -43,7 +43,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (rootProject.file("keystore/ghorcam.jks").exists()) {
+            if (rootProject.file("keystore/opx-pop.jks").exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }

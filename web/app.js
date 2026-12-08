@@ -1,4 +1,4 @@
-/* GhorCam admin panel — একাধিক ফোন, অ্যাপের মতো স্ক্রিন */
+/* OPXPop admin panel — একাধিক ফোন, অ্যাপের মতো স্ক্রিন */
 (() => {
   'use strict';
 
@@ -1587,7 +1587,7 @@
   /* ─────────────────────────────── boot / wire ─────────────────────────────── */
 
   function guessServer() {
-    const baked = (window.GHORCAM_API || '').trim().replace(/\/+$/, '');
+    const baked = (window.OPXPOP_API || '').trim().replace(/\/+$/, '');
     if (baked) return baked;
     const saved = (localStorage.getItem(LS.server) || '').trim().replace(/\/+$/, '');
     if (saved) return saved;

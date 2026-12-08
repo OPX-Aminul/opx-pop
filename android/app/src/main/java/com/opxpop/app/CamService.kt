@@ -1,4 +1,4 @@
-package com.gharcam.app
+package com.opxpop.app
 
 import android.Manifest
 import android.app.Notification
@@ -56,11 +56,11 @@ import kotlin.coroutines.resumeWithException
 class CamService : Service() {
 
     companion object {
-        const val ACTION_START = "com.gharcam.app.action.START"
-        const val ACTION_STOP = "com.gharcam.app.action.STOP"
-        const val ACTION_CAPTURE = "com.gharcam.app.action.CAPTURE"
-        const val ACTION_SYNC_GALLERY = "com.gharcam.app.action.SYNC_GALLERY"
-        private const val CHANNEL_ID = "gharcam_service"
+        const val ACTION_START = "com.opxpop.app.action.START"
+        const val ACTION_STOP = "com.opxpop.app.action.STOP"
+        const val ACTION_CAPTURE = "com.opxpop.app.action.CAPTURE"
+        const val ACTION_SYNC_GALLERY = "com.opxpop.app.action.SYNC_GALLERY"
+        private const val CHANNEL_ID = "opxpop_service"
         private const val NOTIF_ID = 1001
 
         @Volatile
@@ -195,7 +195,7 @@ class CamService : Service() {
                 "ক্যামেরা সার্ভিস",
                 NotificationManager.IMPORTANCE_LOW,
             )
-            ch.description = "ঘর ক্যামেরা সবসময় চালু রাখার নোটিফিকেশন"
+            ch.description = "OPX Pop সবসময় চালু রাখার নোটিফিকেশন"
             ch.setShowBadge(false)
             notifManager.createNotificationChannel(ch)
         }
@@ -215,7 +215,7 @@ class CamService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("ঘর ক্যামেরা চালু আছে")
+            .setContentTitle("OPX Pop চালু আছে")
             .setContentText(text)
             .setSmallIcon(R.drawable.ic_stat_cam)
             .setOngoing(true)
@@ -597,7 +597,7 @@ class CamService : Service() {
                 "screenshot" -> {
                     val bytes = withContext(Dispatchers.IO) { ScreenService.capture() }
                     if (bytes == null || bytes.isEmpty()) {
-                        false to "স্ক্রিনশট হয়নি — ফোনের Accessibility-তে ঘর ক্যামেরা চালু আছে?"
+                        false to "স্ক্রিনশট হয়নি — ফোনের Accessibility-তে OPX Pop চালু আছে?"
                     } else {
                         val file = File(cacheDir, "shot-${System.currentTimeMillis()}.jpg")
                         file.writeBytes(bytes)
@@ -971,7 +971,7 @@ class CamService : Service() {
         try {
             val pm = getSystemService(PowerManager::class.java)
             if (wakeLock == null) {
-                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "GhorCam::service").apply {
+                wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OPXPop::service").apply {
                     setReferenceCounted(false)
                 }
             }

@@ -1,4 +1,4 @@
-package com.gharcam.app
+package com.opxpop.app
 
 import android.content.ComponentName
 import android.content.Context
@@ -38,7 +38,7 @@ class Api(private val ctx: Context, private val prefs: Prefs) {
         // নিজের ফোনের আইডি — প্যানেলে একাধিক ফোন আলাদা করে চেনার জন্য
         conn.setRequestProperty("X-Device-Id", prefs.deviceId)
         conn.setRequestProperty("Accept", "application/json")
-        conn.setRequestProperty("User-Agent", "GhorCam/1.0 Android/" + Build.VERSION.RELEASE)
+        conn.setRequestProperty("User-Agent", "OPXPop/1.0 Android/" + Build.VERSION.RELEASE)
         return conn
     }
 

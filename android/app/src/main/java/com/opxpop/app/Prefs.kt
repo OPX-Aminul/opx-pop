@@ -1,4 +1,4 @@
-package com.gharcam.app
+package com.opxpop.app
 
 import android.content.Context
 import android.content.SharedPreferences
@@ -7,7 +7,7 @@ import android.content.SharedPreferences
 class Prefs(context: Context) {
 
     private val sp: SharedPreferences =
-        context.applicationContext.getSharedPreferences("gharcam", Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences("opxpop", Context.MODE_PRIVATE)
 
     var serverUrl: String
         get() = sp.getString("server", "") ?: ""

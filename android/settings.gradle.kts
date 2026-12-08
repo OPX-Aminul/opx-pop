@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "GhorCam"
+rootProject.name = "OPXPop"
 include(":app")

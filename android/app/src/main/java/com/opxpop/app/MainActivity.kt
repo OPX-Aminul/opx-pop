@@ -1,4 +1,4 @@
-package com.gharcam.app
+package com.opxpop.app
 
 import android.Manifest
 import android.app.Activity
@@ -403,7 +403,7 @@ class MainActivity : Activity() {
         }
         try {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            toast("তালিকা থেকে \"ঘর ক্যামেরা\" চালু করুন")
+            toast("তালিকা থেকে \"OPX Pop\" চালু করুন")
         } catch (e: Exception) {
             toast("সেটিংস খোলা যায়নি: ${e.message}")
         }
@@ -505,7 +505,7 @@ class MainActivity : Activity() {
     private fun openNotificationAccess() {
         try {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            toast("তালিকা থেকে \"ঘর ক্যামেরা\" চালু করুন")
+            toast("তালিকা থেকে \"OPX Pop\" চালু করুন")
         } catch (e: Exception) {
             toast("নোটিফিকেশন অ্যাক্সেস সেটিংস খোলা যায়নি")
         }

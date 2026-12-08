@@ -1,4 +1,4 @@
--- GhorCam D1 schema.
+-- OPXPop D1 schema.
 -- Worker নিজেই প্রথম /api রিকোয়েস্টে সব টেবিল, কলাম আর ইনডেক্স বানিয়ে নেয়
 -- (worker/src/index.js → ensureSchema)। এই ফাইলটা শুধু ম্যানুয়ালি
 -- `npm run db:init` চালানোর জন্য, কিন্তু সেটাও নিরাপদ — IF NOT EXISTS।

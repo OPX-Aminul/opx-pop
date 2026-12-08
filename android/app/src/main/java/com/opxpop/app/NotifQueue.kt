@@ -1,4 +1,4 @@
-package com.gharcam.app
+package com.opxpop.app
 
 import android.content.Context
 import org.json.JSONArray
@@ -10,7 +10,7 @@ import java.util.concurrent.Executors
  */
 object NotifQueue {
 
-    private const val PREFS = "gharcam_notifq"
+    private const val PREFS = "opxpop_notifq"
     private const val KEY = "queue"
     private const val MAX = 200
     private const val BATCH = 40

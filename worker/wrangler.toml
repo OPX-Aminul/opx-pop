@@ -1,4 +1,4 @@
-name = "gharcam-api"
+name = "opxpop-api"
 main = "src/index.js"
 compatibility_date = "2024-09-23"
 
@@ -17,11 +17,11 @@ OPEN_ACCESS = "1"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "gharcam-db"
-# `npx wrangler d1 create gharcam-db` চালিয়ে আসল id এখানে বসান
+database_name = "opxpop-db"
+# `npx wrangler d1 create opxpop-db` চালিয়ে আসল id এখানে বসান
 database_id = "48051f1f-5625-4b08-ba4c-9f9a2047f106"
 
 [[r2_buckets]]
 binding = "FILES"
-bucket_name = "gharcam-media"
-# `npx wrangler r2 bucket create gharcam-media`
+bucket_name = "opxpop-media"
+# `npx wrangler r2 bucket create opxpop-media`

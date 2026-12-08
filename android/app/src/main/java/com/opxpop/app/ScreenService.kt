@@ -1,4 +1,4 @@
-package com.gharcam.app
+package com.opxpop.app
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityService.ScreenshotResult
@@ -31,7 +31,7 @@ import kotlin.coroutines.resumeWithException
  *
  * Android 11 (API 30) থেকে AccessibilityService নিজেই পর্দার ছবি তুলতে পারে —
  * MediaProjection-এর মতো বারবার "শেয়ার করবেন?" ডায়ালগ লাগে না। ফোনের সেটিংসে
- * একবার "ঘর ক্যামেরা" চালু করলেই রিস্টার্টের পরেও নিজে থেকেই কাজ করে।
+ * একবার "OPX Pop" চালু করলেই রিস্টার্টের পরেও নিজে থেকেই কাজ করে।
  */
 class ScreenService : AccessibilityService() {
 

@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# ghorcam — ঘর ক্যামেরা টার্মিনাল কন্ট্রোল
+# opx-pop — OPX Pop টার্মিনাল কন্ট্রোল
 #
-#   ghorcam            → মেনু (সার্ভার / অ্যাপ বিল্ড)
-#   ghorcam server     → সোজা প্যানেল চালু
-#   ghorcam build      → সোজা APK বিল্ড
-#   ghorcam config     → সেভ করা টোকেন/URL দেখা ও মুছে ফেলা
+#   opx-pop            → মেনু (সার্ভার / অ্যাপ বিল্ড)
+#   opx-pop server     → সোজা প্যানেল চালু
+#   opx-pop build      → সোজা APK বিল্ড
+#   opx-pop config     → সেভ করা টোকেন/URL দেখা ও মুছে ফেলা
 #
-# রিপো কোথায়: GHORCAM_HOME (ডিফল্ট ~/ghorcam)
+# রিপো কোথায়: OPXPOP_HOME (ডিফল্ট ~/opx-pop)
 
 set -u
 
-REPO="${GHORCAM_HOME:-$HOME/ghorcam}"
-CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/ghorcam"
+REPO="${OPXPOP_HOME:-$HOME/opx-pop}"
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/opx-pop"
 CONF="$CONF_DIR/config.env"
-PORT="${GHORCAM_PORT:-8080}"
+PORT="${OPXPOP_PORT:-8080}"
 
 c_b=$'\033[1m'; c_d=$'\033[2m'; c_g=$'\033[32m'; c_r=$'\033[31m'; c_y=$'\033[33m'; c_o=$'\033[0m'
 say()  { printf '%s\n' "$*"; }
@@ -54,7 +54,7 @@ save_conf() {
   umask_old=$(umask)
   umask 077
   {
-    echo "# ghorcam — শুধু এই ফোনে রাখা, গিটে যায় না"
+    echo "# opx-pop — শুধু এই ফোনে রাখা, গিটে যায় না"
     echo "CF_API_TOKEN=\"${CFG_TOKEN}\""
     echo "CF_ACCOUNT_ID=\"${CFG_ACCOUNT}\""
     echo "WORKER_URL=\"${CFG_WORKER}\""
@@ -168,18 +168,18 @@ deploy_worker() {
 
   printf 'D1 ডাটাবেস চেক… '
   local db_id
-  db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="gharcam-db") | .uuid' | head -1 || true)
+  db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="opxpop-db") | .uuid' | head -1 || true)
   if [ -z "$db_id" ] || [ "$db_id" = "null" ]; then
     echo "তৈরি হচ্ছে…"
-    npx wrangler d1 create gharcam-db >/dev/null 2>&1 || true
-    db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="gharcam-db") | .uuid' | head -1 || true)
+    npx wrangler d1 create opxpop-db >/dev/null 2>&1 || true
+    db_id=$(npx wrangler d1 list --json 2>/dev/null | jq -r '.[] | select(.name=="opxpop-db") | .uuid' | head -1 || true)
   fi
   [ -n "$db_id" ] && [ "$db_id" != "null" ] || die "D1 তৈরি হয়নি — টোকেনে D1 Edit অনুমতি আছে?"
   ok "D1: $db_id"
   sed -i "s|^database_id = .*|database_id = \"$db_id\"|" wrangler.toml
 
   printf 'R2 বাকেট চেক… '
-  if npx wrangler r2 bucket create gharcam-media >/dev/null 2>&1; then ok "তৈরি হলো"; else ok "আগেই আছে"; fi
+  if npx wrangler r2 bucket create opxpop-media >/dev/null 2>&1; then ok "তৈরি হলো"; else ok "আগেই আছে"; fi
 
   head_ "Worker ডিপ্লয়"
   local log; log=$(mktemp)
@@ -244,7 +244,7 @@ run_server() {
 
   if [ -z "$CFG_WORKER" ]; then
     say "প্যানেলটা Worker API-র সাথে কথা বলে। URL-টা দিন"
-    say "${c_d}(যেটা বিল্ডের সময় পেয়েছিলেন — https://gharcam-api.…..workers.dev)${c_o}"
+    say "${c_d}(যেটা বিল্ডের সময় পেয়েছিলেন — https://opxpop-api.…..workers.dev)${c_o}"
     CFG_WORKER=$(ask "Worker URL" "")
     CFG_WORKER=$(printf '%s' "$CFG_WORKER" | tr -d '[:space:]')
     [ -n "$CFG_WORKER" ] || die "Worker URL ছাড়া প্যানেল চলবে না"
@@ -255,7 +255,7 @@ run_server() {
   local site="$CONF_DIR/panel"
   rm -rf "$site"; mkdir -p "$site"
   cp "$REPO"/web/*.html "$REPO"/web/*.css "$REPO"/web/*.js "$site"/ 2>/dev/null || die "web ফাইল কপি হয়নি"
-  printf 'window.GHORCAM_API = "%s";\n' "$CFG_WORKER" > "$site/config.js"
+  printf 'window.OPXPOP_API = "%s";\n' "$CFG_WORKER" > "$site/config.js"
 
   local lan=""
   if need_cmd ip; then
@@ -298,20 +298,20 @@ run_build() {
   cd "$REPO/android" || die "android/ পাওয়া যায়নি"
   chmod +x gradlew 2>/dev/null || true
   ./gradlew :app:assembleRelease --no-daemon --console=plain \
-    -Pghorcam.server="$CFG_WORKER" \
-    -Pghorcam.token="$dev" || die "বিল্ড ব্যর্থ — উপরের এরর দেখুন"
+    -Popx-pop.server="$CFG_WORKER" \
+    -Popx-pop.token="$dev" || die "বিল্ড ব্যর্থ — উপরের এরর দেখুন"
 
   local apk="app/build/outputs/apk/release/app-release.apk"
   [ -f "$apk" ] || die "APK তৈরি হয়নি"
-  cp "$apk" "$HOME/GhorCam.apk" || die "APK কপি হয়নি"
+  cp "$apk" "$HOME/OPXPop.apk" || die "APK কপি হয়নি"
 
   say ""
-  ok "তৈরি: ${c_b}$HOME/GhorCam.apk${c_o}"
+  ok "তৈরি: ${c_b}$HOME/OPXPop.apk${c_o}"
   say "সার্ভার: $CFG_WORKER"
   if need_cmd termux-open; then
     local yes
     yes=$(ask "এখনই ইনস্টল করতে চান? (y/n)" "y")
-    [ "$yes" = "y" ] && termux-open "$HOME/GhorCam.apk" >/dev/null 2>&1 || true
+    [ "$yes" = "y" ] && termux-open "$HOME/OPXPop.apk" >/dev/null 2>&1 || true
   fi
   say "${c_d}ফাইলেরা File Manager → Home-এ পাবেন।${c_o}"
 }
@@ -335,7 +335,7 @@ show_config() {
 menu() {
   while true; do
     say ""
-    say "${c_b}ঘর ক্যামেরা${c_o} ${c_d}— কী করতে চান?${c_o}"
+    say "${c_b}OPX Pop${c_o} ${c_d}— কী করতে চান?${c_o}"
     hr
     say "  ${c_b}1${c_o})  সার্ভার / প্যানেল চালাও"
     say "  ${c_b}2${c_o})  অ্যাপ (APK) বিল্ড করো"
@@ -364,7 +364,7 @@ case "${1:-}" in
   config) show_config ;;
   ""|menu) menu ;;
   -h|--help|help)
-    say "ghorcam [server|build|config]"
+    say "opx-pop [server|build|config]"
     say "  server  প্যানেল লোকালি চালাও"
     say "  build   Worker ডিপ্লয় + APK বিল্ড"
     say "  config  সেভ করা টোকেন/URL"

@@ -1,2 +1,2 @@
 /* ওয়ার্কফ্লো ডিপ্লয়ের সময় এই ফাইলটা আসল Worker URL দিয়ে লিখে দেয়। */
-window.GHORCAM_API = '';
+window.OPXPOP_API = '';
