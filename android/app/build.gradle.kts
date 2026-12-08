@@ -6,6 +6,8 @@ plugins {
 android {
     namespace = "com.opxpop.app"
     compileSdk = 34
+    // Pinned so a Termux SDK built from the phone's own tools matches exactly.
+    buildToolsVersion = "34.0.0"
 
     defaultConfig {
         applicationId = "com.opxpop.app"

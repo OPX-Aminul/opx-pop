@@ -106,7 +106,7 @@ if [ "${OPXPOP_SKIP_PKG:-0}" != "1" ]; then
   fi
   # One package at a time: a single unavailable name would abort a batch.
   for p in git curl unzip zip which file jq python nodejs-lts termux-api \
-           android-tools aapt apksigner d8; do
+           android-tools aapt aapt2 apksigner d8; do
     install_one "$p" || MISSING="$MISSING $p"
   done
   # AGP 8.x accepts JDK 17 or newer, so fall back rather than fail.
@@ -200,15 +200,10 @@ say "${c_dim}The menu offers two options: run the console, or build the APK.${c_
 if [ -z "$SDK_DIR" ]; then
   say ""
   say "${c_bold}About the on-device APK build${c_off}"
-  say "  Termux has no official 'android-sdk' package, so no SDK is installed yet."
-  say "  Building on the phone is optional — pick one:"
-  say "    1) Let GitHub build it: repo → Actions → 'Deploy & APK Release' → Run workflow."
-  say "       The APK lands in Releases; install it and the console works right away."
-  say "    2) Install an SDK yourself (developer.android.com/studio → Command-line tools only):"
-  say "       ${c_dim}unzip commandlinetools-linux-*.zip -d ~/android-sdk${c_off}"
-  say "       ${c_dim}mv ~/android-sdk/cmdline-tools ~/android-sdk/latest${c_off}"
-  say "       ${c_dim}mkdir -p ~/android-sdk/cmdline-tools${c_off}"
-  say "       ${c_dim}mv ~/android-sdk/latest ~/android-sdk/cmdline-tools/latest${c_off}"
-  say "       Then run ${c_dim}$CMD_NAME${c_off} → option 2; it downloads platform-tools and build-tools."
+  say "  No Android SDK is set up yet — that is fine for the console, which needs none."
+  say "  For the APK, ${c_dim}$CMD_NAME${c_off} → 2 builds one automatically in ~/android-sdk:"
+  say "    • platform android-34 (~61 MB, downloaded once from Google)"
+  say "    • build-tools made from Termux's own aapt2 / zipalign / apksigner / d8"
+  say "  ${c_dim}(pkg install aapt2 aapt apksigner d8 if those are still missing)${c_off}"
 fi
 say ""

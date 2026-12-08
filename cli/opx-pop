@@ -318,6 +318,49 @@ worker_reachable() { # 200 from /api/health
 }
 
 # ── Android toolchain ───────────────────────────────────────────────────────
+# Google's platform archive is just Java libraries and resources — any CPU can use it.
+# The binary tools (aapt2, zipalign, d8, apksigner) come from Termux itself.
+ANDROID_PLATFORM_ZIP="${OPXPOP_PLATFORM_ZIP:-https://dl.google.com/android/repository/platform-34-ext7_r03.zip}"
+
+build_termux_sdk() { # $1 = SDK directory → creates platforms/android-34 + build-tools/34.0.0
+  local home="$1" p missing=""
+
+  head_ "Setting up an Android SDK in $home"
+  for p in aapt2 zipalign apksigner d8; do need_cmd "$p" || missing="$missing $p"; done
+  if [ -n "$missing" ]; then
+    say "Installing Termux's Android tools ($missing)…"
+    pkg install -y aapt2 aapt apksigner d8 >/dev/null 2>&1 || true
+  fi
+  for p in aapt2 zipalign apksigner d8; do
+    need_cmd "$p" || die "$p is missing — run: pkg install aapt2 aapt apksigner d8"
+  done
+
+  mkdir -p "$home/platforms"
+  if [ ! -f "$home/platforms/android-34/android.jar" ]; then
+    say "Downloading the Android 34 platform (61 MB, one time)…"
+    local zip
+    zip=$(mktemp)
+    if ! curl -L -# -o "$zip" "$ANDROID_PLATFORM_ZIP"; then
+      rm -f "$zip"
+      die "Platform download failed — check the connection and run again"
+    fi
+    need_cmd unzip || die "unzip is missing — run: pkg install unzip"
+    unzip -q "$zip" -d "$home/platforms" || { rm -f "$zip"; die "Could not unpack the platform archive"; }
+    rm -f "$zip"
+  fi
+
+  # Gradle looks for build-tools/<version>/<tool>; point each at the Termux binary.
+  local bt="$home/build-tools/34.0.0"
+  mkdir -p "$bt"
+  ln -sf "$PREFIX/bin/aapt2" "$bt/aapt2"
+  ln -sf "$PREFIX/bin/zipalign" "$bt/zipalign"
+  ln -sf "$PREFIX/bin/apksigner" "$bt/apksigner"
+  ln -sf "$PREFIX/bin/d8" "$bt/d8"
+  printf 'Pkg.Revision=34.0.0\nPkg.Desc=Android SDK Build-Tools (Termux native)\n' > "$bt/source.properties"
+
+  ok "SDK ready — build-tools use the Termux binaries"
+}
+
 setup_android_env() {
   if [ "$PLATFORM" = "termux" ]; then
     if [ -z "${ANDROID_HOME:-}" ]; then
@@ -326,7 +369,12 @@ setup_android_env() {
         [ -d "$d" ] && export ANDROID_HOME="$d" && break
       done
     fi
-    export ANDROID_HOME="${ANDROID_HOME:-$PREFIX/opt/android-sdk}"
+    if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "$ANDROID_HOME" ]; then
+      ANDROID_HOME="$HOME/android-sdk"
+      build_termux_sdk "$ANDROID_HOME"
+    fi
+    export ANDROID_HOME
+    export ANDROID_SDK_ROOT="$ANDROID_HOME"
     export ANDROID_SDK_ROOT="$ANDROID_HOME"
     if [ -z "${JAVA_HOME:-}" ] && [ -d "$PREFIX/lib/jvm" ]; then
       JAVA_HOME=$(ls -d "$PREFIX"/lib/jvm/java-*openjdk* 2>/dev/null | head -1)
@@ -336,21 +384,24 @@ setup_android_env() {
     bt=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)
     [ -n "$bt" ] && export PATH="$bt:$ANDROID_HOME/platform-tools:$PATH"
 
-    # Google's aapt2 is x86_64 and cannot run on Termux — use the native build.
-    if need_cmd aapt2; then
-      local gp="$HOME/.gradle/gradle.properties"
-      mkdir -p "$HOME/.gradle"
-      if ! grep -q 'android.aapt2FromMavenOverride' "$gp" 2>/dev/null; then
-        printf 'android.aapt2FromMavenOverride=%s/bin/aapt2\n' "$PREFIX" >> "$gp"
-      fi
+    # Google's aapt2 is an x86_64 glibc binary — the phone needs Termux's build.
+    local gp="$HOME/.gradle/gradle.properties"
+    mkdir -p "$HOME/.gradle"
+    if ! grep -q 'android.aapt2FromMavenOverride' "$gp" 2>/dev/null; then
+      printf 'android.aapt2FromMavenOverride=%s/bin/aapt2\n' "$PREFIX" >> "$gp"
+    fi
+    # Phones are short on RAM; the default heap makes the Kotlin compiler die.
+    if ! grep -q 'org.gradle.jvmargs' "$gp" 2>/dev/null; then
+      printf 'org.gradle.jvmargs=-Xmx1536m -XX:MaxMetaspaceSize=512m\n' >> "$gp"
     fi
   fi
 
   need_cmd java || die "Java missing — run: pkg install openjdk-21 (or openjdk-17)"
-  [ -d "${ANDROID_HOME:-}" ] || die "No Android SDK at \$ANDROID_HOME.
-  Building on the phone is optional. Either let GitHub build the APK
-  (repo → Actions → 'Deploy & APK Release' → Run workflow), or install the SDK
-  under ~/android-sdk and run this again. The console (option 1) needs neither."
+  [ -d "${ANDROID_HOME:-}" ] || die "No Android SDK at ${ANDROID_HOME:-<unset>}.
+  Run option 2 again, or install the platform by hand:
+    mkdir -p ~/android-sdk/platforms
+    # android-34 platform zip from developer.android.com → unzip there
+  The console (option 1) needs no SDK at all."
 
   # aapt2/zipalign are not Termux packages, so an SDK without build-tools cannot build.
   if ! need_cmd aapt2 && ! ls "$ANDROID_HOME"/build-tools/*/aapt2 >/dev/null 2>&1; then

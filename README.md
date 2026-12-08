@@ -168,7 +168,7 @@ You do not need CI at all. Option **2** does the whole backend from the phone wi
 
 - creates (or reuses) the D1 database and the R2 bucket through the Cloudflare REST API — no `npm`, no `wrangler`, no native binaries;
 - uploads the Worker script through the same API, enables its `*.workers.dev` address and stores it, so the console finds it by itself;
-- then builds the APK if a JDK and an Android SDK are present on the phone.
+- then builds the APK: it assembles an Android SDK in `~/android-sdk` itself — Google's API 34 platform (61 MB, once) plus build-tools made from Termux's own `aapt2`, `zipalign`, `apksigner` and `d8`. Only a JDK is needed on top (`pkg install openjdk-21`).
 
 Two things still need the network but not GitHub: the one-line installer (it clones the repo) and the APK build's Gradle dependencies. Static panel files are not part of an API upload, so **option 1** serves the console from the phone itself — which is exactly what you want in a Termux-only setup.
 
@@ -197,7 +197,7 @@ Useful environment variables:
 | `OPXPOP_HOME=~/src/opx-pop` | Use a different checkout. |
 | `OPXPOP_SKIP_PKG=1` | Skip the package-install step (already installed). |
 
-The first APK build downloads Gradle and Android dependencies and takes roughly 10–20 minutes. It needs a JDK and an Android SDK on the phone; if you would rather not set those up, run the **Deploy & APK Release** workflow in GitHub Actions and install the APK it publishes — the rest of this section still applies to the console.
+The first APK build downloads Gradle, the Android platform (~61 MB) and the AndroidX/Kotlin dependencies, so it takes roughly 10–20 minutes and about 2 GB of disk. `opx-pop` creates the SDK under `~/android-sdk` on the first run; if you would rather not build on the phone, run the **Deploy & APK Release** workflow in GitHub Actions and install the APK it publishes — the console needs neither.
 Later builds are much faster.
 
 ---
@@ -375,9 +375,10 @@ All routes are served by the Worker. Admin routes require access per `OPEN_ACCES
 | Photos never arrive | Camera permission denied, or another app is holding the camera. Translating "screen" screenshots still work. |
 | Gallery is empty | Tap the sync icon in the Gallery app bar; thumbnails are uploaded in batches. |
 | `Unauthorized` from the API | `OPEN_ACCESS` is off and the session expired — sign in again from the console. |
-| APK build fails in Termux | Read the first error. Usual causes: a missing JDK (`pkg install openjdk-21`, or `openjdk-17`), no Android SDK on the phone (see below), or a token without D1/R2 permission. |
+| APK build fails in Termux | Read the first error. Usual causes: a missing JDK (`pkg install openjdk-21`, or `openjdk-17`), missing Termux build tools (`pkg install aapt2 aapt apksigner d8`), not enough free storage (the first build needs ~2 GB), or a token without D1/R2 permission. |
 | `pkg install` fails for every package | You are probably root inside Termux — apt is blocked under root. Leave `su` and run as the normal Termux user. |
-| *“`android-sdk` was not installed”* | Termux has no official `android-sdk` package, so that warning is expected. Either let GitHub Actions build the APK, or install Google's command-line tools under `~/android-sdk` and export `ANDROID_HOME`. The console works without either. |
+| *“No Android SDK”* when building | `opx-pop` builds one in `~/android-sdk` by itself. If that step fails, check the two pieces: `pkg install unzip aapt2 aapt apksigner d8` and a working connection for the 61 MB platform download. `ANDROID_HOME` may point elsewhere if you already have an SDK. |
+| *Gradle killed / out of memory* | The phone ran out of RAM. `~/.gradle/gradle.properties` already caps the heap at 1536 MB; close other apps and run option 2 again — Gradle resumes where it stopped. |
 | *“D1 was not created: …”* | The API answered with the reason. `Authentication error`/`Unauthorized` means the token is missing **D1 Edit**; `Could not route` means a wrong account ID. The phone creates D1 and R2 over the REST API, so no npm install is involved. |
 | *“wrangler could not deploy from this phone”* | Publishing the Worker from Termux is optional. Run **Deploy & APK Release** in GitHub Actions once; the phone then uses that Worker and only builds the APK. |
 | Worker deploy fails on R2 | Activate R2 once in the Cloudflare dashboard. |
