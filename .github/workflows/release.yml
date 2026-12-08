@@ -53,17 +53,31 @@ jobs:
           echo "::add-mask::$token"
           echo "::add-mask::$account"
 
-          status=$(curl -s -H "Authorization: Bearer $token" \
-            https://api.cloudflare.com/client/v4/user/tokens/verify | jq -r '.result.status // "invalid"')
-          echo "টোকেন স্ট্যাটাস: $status"
+          # Cloudflare API মাঝে মাঝে সাময়িক এরর দেয় — তখনই পুরো রিলিজ আটকে যেত।
+          # তাই কয়েকবার চেষ্টা করা হয়; নেটওয়ার্ক/HTTP সমস্যা আর "টোকেন ভুল" আলাদা করা হয়।
+          status="invalid"
+          for attempt in 1 2 3 4 5; do
+            code=$(curl -s -m 20 -o /tmp/cfverify.json -w "%{http_code}" \
+              -H "Authorization: Bearer $token" \
+              https://api.cloudflare.com/client/v4/user/tokens/verify || echo 000)
+            status=$(jq -r '.result.status // "invalid"' /tmp/cfverify.json 2>/dev/null || echo invalid)
+            echo "চেষ্টা $attempt: HTTP $code, টোকেন স্ট্যাটাস: $status"
+            if [ "$status" = "active" ]; then break; fi
+            sleep 5
+          done
           if [ "$status" != "active" ]; then
             echo "::error::Cloudflare টোকেন সক্রিয় নয় ($status)"
             exit 1
           fi
 
           if [ -z "$account" ]; then
-            account=$(curl -s -H "Authorization: Bearer $token" \
-              https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id // empty')
+            for attempt in 1 2 3 4 5; do
+              account=$(curl -s -m 20 -H "Authorization: Bearer $token" \
+                https://api.cloudflare.com/client/v4/accounts | jq -r '.result[0].id // empty' 2>/dev/null || true)
+              if [ -n "$account" ]; then break; fi
+              echo "অ্যাকাউন্ট ID পাওয়া যায়নি — আবার চেষ্টা ($attempt)"
+              sleep 5
+            done
           fi
           if [ -z "$account" ]; then
             echo "::error::Account ID পাওয়া যায়নি"
